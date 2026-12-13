@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/user_profile.dart';
 import '../services/notification_service.dart';
+import '../utils/profile_validators.dart';
 
 class AuthProvider extends ChangeNotifier {
   final FirebaseAuth _auth;
@@ -14,11 +15,13 @@ class AuthProvider extends ChangeNotifier {
 
   bool isLoggedIn = false;
   bool profileLoaded = false;
+  bool isUpdatingProfile = false;
   bool _registrationInProgress = false;
   UserProfile? currentUser;
   bool isLoading = false;
   String? error;
   String? profileError;
+  String? profileUpdateError;
 
   AuthProvider({FirebaseAuth? auth, FirebaseFirestore? firestore})
     : _auth = auth ?? FirebaseAuth.instance,
@@ -234,6 +237,91 @@ class AuthProvider extends ChangeNotifier {
     final user = _auth.currentUser;
     if (user == null) return false;
     return ensureProfile(user);
+  }
+
+  Future<bool> updateProfile({
+    required String name,
+    required String phone,
+  }) async {
+    final normalizedName = name.trim();
+    final normalizedPhone = phone.trim();
+    final nameError = validateProfileName(normalizedName);
+    final phoneError = validateProfilePhone(normalizedPhone);
+    if (nameError != null || phoneError != null) {
+      profileUpdateError = nameError ?? phoneError;
+      notifyListeners();
+      return false;
+    }
+
+    final user = _auth.currentUser;
+    if (user == null) {
+      profileUpdateError = 'Sign in again before updating your profile.';
+      notifyListeners();
+      return false;
+    }
+
+    isUpdatingProfile = true;
+    profileUpdateError = null;
+    notifyListeners();
+    try {
+      await user.updateDisplayName(normalizedName);
+      await _firestore.collection('users').doc(user.uid).set(
+        {
+          'name': normalizedName,
+          'phone': normalizedPhone,
+          'email': user.email ?? currentUser?.email ?? '',
+        },
+        SetOptions(merge: true),
+      );
+      currentUser = UserProfile(
+        name: normalizedName,
+        email: user.email ?? currentUser?.email ?? '',
+        phone: normalizedPhone,
+      );
+      profileLoaded = true;
+      profileUpdateError = null;
+      return true;
+    } on FirebaseAuthException catch (exception) {
+      profileUpdateError = _messageForAuthError(exception);
+      return false;
+    } on FirebaseException catch (exception) {
+      profileUpdateError = switch (exception.code) {
+        'permission-denied' => 'You do not have permission to update this profile.',
+        'unavailable' || 'network-request-failed' =>
+          'Check your internet connection and try again.',
+        _ => 'Could not update your profile. Please try again.',
+      };
+      debugPrint('Saving Firebase profile failed: ${exception.message}');
+      return false;
+    } catch (exception) {
+      profileUpdateError = 'Could not update your profile. Please try again.';
+      debugPrint('Updating profile failed: $exception');
+      return false;
+    } finally {
+      isUpdatingProfile = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> sendPasswordResetEmail() async {
+    final email = _auth.currentUser?.email ?? currentUser?.email;
+    if (email == null || email.trim().isEmpty) {
+      profileUpdateError = 'No email address is available for this account.';
+      notifyListeners();
+      return false;
+    }
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+      profileUpdateError = null;
+      return true;
+    } on FirebaseAuthException catch (exception) {
+      profileUpdateError = _messageForAuthError(exception);
+      return false;
+    } catch (exception) {
+      profileUpdateError = 'Could not send the reset email. Please try again.';
+      debugPrint('Sending password reset email failed: $exception');
+      return false;
+    }
   }
 
   Future<bool> ensureProfile(User user) async {

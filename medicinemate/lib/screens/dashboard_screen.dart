@@ -9,6 +9,7 @@ import '../providers/auth_provider.dart';
 import '../providers/dose_provider.dart';
 import '../providers/medicine_provider.dart';
 import '../widgets/medicine_card.dart';
+import '../widgets/notification_badge_button.dart';
 import 'add_medicine_screen.dart';
 import 'appointments_screen.dart';
 import 'analytics_screen.dart';
@@ -59,7 +60,10 @@ class DashboardScreen extends StatelessWidget {
         : medicineProvider.findById(nextDoseLog.medicineId);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard')),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        actions: const [NotificationBadgeButton()],
+      ),
       body: Stack(
         children: [
           SingleChildScrollView(

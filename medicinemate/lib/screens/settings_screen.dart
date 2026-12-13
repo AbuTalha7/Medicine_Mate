@@ -31,10 +31,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _refillAlerts = true;
   bool _appointmentReminders = false;
   bool _pushNotifications = false;
-  bool _biometricLogin = false;
   bool _doseRemindersLoading = true;
   bool _demoOperationInProgress = false;
-  String _language = 'English';
   final List<Color> _themeColors = const [
     Color(0xFF1F7A8C),
     Colors.blue,
@@ -51,9 +49,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadDoseReminderPreference() async {
     final enabled = await _preferences.loadDoseRemindersEnabled();
+    final refillAlerts = await _preferences.loadRefillAlertsEnabled();
+    final appointmentReminders = await _preferences
+        .loadAppointmentRemindersEnabled();
     if (!mounted) return;
     setState(() {
       _doseReminders = enabled;
+      _refillAlerts = refillAlerts;
+      _appointmentReminders = appointmentReminders;
       _doseRemindersLoading = false;
     });
   }
@@ -74,6 +77,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Turn on notifications to receive dose reminders.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _setRefillAlerts(bool enabled) async {
+    try {
+      await _preferences.saveRefillAlertsEnabled(enabled);
+      if (mounted) setState(() => _refillAlerts = enabled);
+    } catch (error) {
+      debugPrint('Could not save refill alert setting: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save refill alert setting.')),
+      );
+    }
+  }
+
+  Future<void> _setAppointmentReminders(bool enabled) async {
+    try {
+      await _preferences.saveAppointmentRemindersEnabled(enabled);
+      if (mounted) setState(() => _appointmentReminders = enabled);
+    } catch (error) {
+      debugPrint('Could not save appointment reminder setting: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save appointment reminder setting.'),
         ),
       );
     }
@@ -174,7 +205,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _switchTile({
     required String title,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return SwitchListTile(
       title: Text(title),
@@ -472,28 +503,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
-          _sectionHeading('Language'),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.language),
-              title: const Text('App language'),
-              trailing: DropdownButton<String>(
-                value: _language,
-                underline: const SizedBox.shrink(),
-                items: const [
-                  DropdownMenuItem(value: 'English', child: Text('English')),
-                  DropdownMenuItem(value: 'Urdu', child: Text('Urdu')),
-                  DropdownMenuItem(value: 'Arabic', child: Text('Arabic')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _language = value);
-                  }
-                },
-              ),
-            ),
-          ),
-          _sectionHeading('Notifications'),
+          _sectionHeading('Reminders'),
           Card(
             child: Column(
               children: [
@@ -508,9 +518,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _switchTile(
                     title: 'Dose reminders',
                     value: _doseReminders,
-                    onChanged: _doseRemindersLoading
-                        ? (_) {}
-                        : _setDoseReminders,
+                    onChanged: _doseRemindersLoading ? null : _setDoseReminders,
                   ),
                   ListTile(
                     leading: const Icon(Icons.notifications_active_outlined),
@@ -537,13 +545,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _switchTile(
                   title: 'Refill alerts',
                   value: _refillAlerts,
-                  onChanged: (value) => setState(() => _refillAlerts = value),
+                  onChanged: _setRefillAlerts,
                 ),
                 _switchTile(
                   title: 'Appointment reminders',
                   value: _appointmentReminders,
-                  onChanged: (value) =>
-                      setState(() => _appointmentReminders = value),
+                  onChanged: _setAppointmentReminders,
                 ),
                 if (!kIsWeb)
                   _switchTile(
@@ -554,12 +561,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
-          _sectionHeading('Security'),
+          _sectionHeading('Account'),
           Card(
-            child: _switchTile(
-              title: 'Biometric login',
-              value: _biometricLogin,
-              onChanged: (value) => setState(() => _biometricLogin = value),
+            child: Column(
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.language),
+                  title: Text('Language'),
+                  subtitle: Text('Coming soon'),
+                  enabled: false,
+                ),
+                const ListTile(
+                  leading: Icon(Icons.fingerprint),
+                  title: Text('Biometric login'),
+                  subtitle: Text('Coming soon'),
+                  enabled: false,
+                ),
+              ],
             ),
           ),
           _sectionHeading('Demo tools'),
@@ -594,10 +612,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           _sectionHeading('About'),
           const Card(
-            child: ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text('App version'),
-              trailing: Text('1.0.0'),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.medication_outlined),
+                  title: Text('MedicineMate'),
+                  subtitle: Text('Version 1.0.0'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.groups_outlined),
+                  title: Text('Team'),
+                  subtitle: Text('Abu Talha and Ibadat Ullah'),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),

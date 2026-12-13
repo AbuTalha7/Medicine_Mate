@@ -93,7 +93,11 @@ class _CaregiverManagementScreenState extends State<CaregiverManagementScreen> {
       appBar: AppBar(
         title: const Text('Caregivers'),
         actions: [
-          IconButton(onPressed: () {}, icon: const Icon(Icons.info_outline)),
+          IconButton(
+            onPressed: _showPreviewMessage,
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'About caregiver previews',
+          ),
         ],
       ),
       body: ListView(

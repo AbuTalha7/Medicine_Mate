@@ -28,16 +28,29 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _refill(Medicine medicine) async {
-    final controller = TextEditingController();
-    final quantity = await showDialog<int>(
+    final quantityController = TextEditingController();
+    final pharmacyController = TextEditingController();
+    final refill = await showDialog<(int, String)>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Refill ${medicine.name}'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Quantity to add'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: quantityController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Quantity to add'),
+            ),
+            TextField(
+              controller: pharmacyController,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Pharmacy (optional)',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -46,27 +59,46 @@ class _InventoryScreenState extends State<InventoryScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final value = int.tryParse(controller.text.trim());
-              if (value != null && value > 0) Navigator.pop(context, value);
+              final quantity = int.tryParse(quantityController.text.trim());
+              if (quantity != null && quantity > 0) {
+                Navigator.pop(
+                  context,
+                  (quantity, pharmacyController.text.trim()),
+                );
+              }
             },
             child: const Text('Save'),
           ),
         ],
       ),
     );
-    controller.dispose();
-    if (quantity == null || !mounted) return;
+    quantityController.dispose();
+    pharmacyController.dispose();
+    if (refill == null || !mounted) return;
 
     try {
       await context.read<MedicineProvider>().refill(
         medicineId: medicine.id,
-        quantity: quantity,
+        quantity: refill.$1,
+        pharmacy: refill.$2,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Refill recorded.')),
       );
     } on FirebaseException catch (exception) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(exception.message ?? 'Could not save this refill.'),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Saving refill failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save this refill. Please try again.'),
         ),
       );
     }

@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/refill_record.dart';
+import '../providers/medicine_provider.dart';
+import '../utils/refill_stats.dart';
+import '../widgets/state_views.dart';
 
 class RefillHistoryScreen extends StatelessWidget {
   const RefillHistoryScreen({super.key});
@@ -7,81 +13,182 @@ class RefillHistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Refill History')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Card(
-            margin: const EdgeInsets.all(16),
-            child: const ListTile(
-              leading: Icon(Icons.inventory_2),
-              title: Text('Refills this month: 3'),
-              subtitle: Text('Last refill: 5 Nov'),
-            ),
-          ),
-          _monthHeading('November 2026'),
-          const _RefillRecord(
-            medicine: 'Panadol 500 mg',
-            date: '5 Nov 2026',
-            pharmacy: 'City Care Pharmacy',
-          ),
-          const _RefillRecord(
-            medicine: 'Insulin 10 units',
-            date: '3 Nov 2026',
-            pharmacy: 'HealthPlus Pharmacy',
-          ),
-          const _RefillRecord(
-            medicine: 'Vitamin D 1000 IU',
-            date: '1 Nov 2026',
-            pharmacy: 'City Care Pharmacy',
-          ),
-          _monthHeading('October 2026'),
-          const _RefillRecord(
-            medicine: 'Metformin 500 mg',
-            date: '24 Oct 2026',
-            pharmacy: 'Wellness Pharmacy',
-          ),
-          const _RefillRecord(
-            medicine: 'Panadol 500 mg',
-            date: '15 Oct 2026',
-            pharmacy: 'City Care Pharmacy',
-          ),
-          const _RefillRecord(
-            medicine: 'Insulin 10 units',
-            date: '7 Oct 2026',
-            pharmacy: 'HealthPlus Pharmacy',
-          ),
-        ],
-      ),
-    );
-  }
+      body: Consumer<MedicineProvider>(
+        builder: (context, provider, _) {
+          final records = provider.refillRecords;
+          final summary = refillSummary(records, now: DateTime.now());
+          final children = <Widget>[
+            _SummaryCard(summary: summary),
+          ];
 
-  Widget _monthHeading(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (provider.isLoading) {
+            children.add(
+              const SizedBox(
+                height: 300,
+                child: LoadingView(message: 'Loading refill history'),
+              ),
+            );
+          } else if (provider.error != null || provider.refillError != null) {
+            children.add(
+              SizedBox(
+                height: 300,
+                child: ErrorView(
+                  message: provider.error != null
+                      ? provider.friendlyError
+                      : provider.friendlyRefillError,
+                  onRetry: provider.load,
+                ),
+              ),
+            );
+          } else if (records.isEmpty) {
+            children.add(
+              const SizedBox(
+                height: 300,
+                child: EmptyView(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'No refills yet',
+                  message: 'Refill a medicine from the Inventory tab',
+                ),
+              ),
+            );
+          } else {
+            for (final group in groupRefillsByMonth(records)) {
+              children.add(_MonthHeading(title: refillMonthHeading(group.month)));
+              children.addAll(
+                group.records.map(
+                  (record) => _RefillTile(
+                    record: record,
+                    medicineName:
+                        provider.findById(record.medicineId)?.name ??
+                        'Deleted medicine',
+                  ),
+                ),
+              );
+            }
+          }
+
+          return RefreshIndicator(
+            onRefresh: provider.load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 24),
+              children: children,
+            ),
+          );
+        },
+      ),
     );
   }
 }
 
-class _RefillRecord extends StatelessWidget {
-  final String medicine;
-  final String date;
-  final String pharmacy;
+class _SummaryCard extends StatelessWidget {
+  final RefillSummary summary;
 
-  const _RefillRecord({
-    required this.medicine,
-    required this.date,
-    required this.pharmacy,
-  });
+  const _SummaryCard({required this.summary});
 
   @override
   Widget build(BuildContext context) {
+    final lastRefill = summary.lastRefillDate == null
+        ? '—'
+        : MaterialLocalizations.of(
+            context,
+          ).formatMediumDate(summary.lastRefillDate!);
+    return Card(
+      margin: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Refill summary', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _SummaryValue(
+                    label: 'This month',
+                    value: '${summary.refillsThisMonth}',
+                  ),
+                ),
+                Expanded(
+                  child: _SummaryValue(
+                    label: 'Last refill',
+                    value: lastRefill,
+                  ),
+                ),
+                Expanded(
+                  child: _SummaryValue(
+                    label: 'Tablets added',
+                    value: '${summary.totalUnitsAdded}',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryValue extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _SummaryValue({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+class _MonthHeading extends StatelessWidget {
+  final String title;
+
+  const _MonthHeading({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    );
+  }
+}
+
+class _RefillTile extends StatelessWidget {
+  final RefillRecord record;
+  final String medicineName;
+
+  const _RefillTile({required this.record, required this.medicineName});
+
+  @override
+  Widget build(BuildContext context) {
+    final unitLabel = record.quantityAdded == 1 ? 'tablet' : 'tablets';
+    final date = MaterialLocalizations.of(context).formatMediumDate(
+      record.date.toLocal(),
+    );
+    final details = <String>[
+      '+${record.quantityAdded} $unitLabel',
+      date,
+      if (record.pharmacy.trim().isNotEmpty) record.pharmacy.trim(),
+    ];
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.check_circle, color: Colors.green),
-        title: Text(medicine),
-        subtitle: Text('30 tablets added\n$date • $pharmacy'),
-        isThreeLine: true,
+        leading: Icon(
+          Icons.inventory_2_outlined,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        title: Text(medicineName),
+        subtitle: Text(details.join(' • ')),
       ),
     );
   }

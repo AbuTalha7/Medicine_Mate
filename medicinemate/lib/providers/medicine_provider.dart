@@ -16,8 +16,10 @@ class MedicineProvider extends ChangeNotifier {
   final MedicineReminderCoordinator _notifications;
   final PreferencesService _preferences;
   List<Medicine> _medicines = [];
+  List<RefillRecord> _refillRecords = [];
   bool isLoading = true;
   String? error;
+  String? refillError;
   String? _loadedUserId;
   int _loadGeneration = 0;
 
@@ -31,6 +33,7 @@ class MedicineProvider extends ChangeNotifier {
   }
 
   List<Medicine> get medicines => List.unmodifiable(_medicines);
+  List<RefillRecord> get refillRecords => List.unmodifiable(_refillRecords);
 
   List<Medicine> get lowStockMedicines => _medicines
       .where(
@@ -124,6 +127,15 @@ class MedicineProvider extends ChangeNotifier {
       });
       _medicines = loadedMedicines;
       error = null;
+      try {
+        _refillRecords = await repository.getRefillRecords();
+        if (generation != _loadGeneration) return;
+        refillError = null;
+      } catch (exception) {
+        if (generation != _loadGeneration) return;
+        refillError = exception.toString();
+        debugPrint('Loading refill records failed: $exception');
+      }
     } catch (exception) {
       if (generation != _loadGeneration) return;
       debugPrint('Loading medicines failed: $exception');
@@ -141,6 +153,8 @@ class MedicineProvider extends ChangeNotifier {
     _loadedUserId = userId;
     _loadGeneration++;
     _medicines = [];
+    _refillRecords = [];
+    refillError = null;
     isLoading = true;
     notifyListeners();
     if (userId == null) {
@@ -151,6 +165,8 @@ class MedicineProvider extends ChangeNotifier {
   }
 
   String get friendlyError => loadingErrorMessage(error, itemName: 'medicines');
+  String get friendlyRefillError =>
+      loadingErrorMessage(refillError, itemName: 'refill history');
 
   Future<void> addMedicine(Medicine medicine) async {
     final storedMedicine = medicine.id.isEmpty
@@ -191,7 +207,7 @@ class MedicineProvider extends ChangeNotifier {
   Future<void> refill({
     required String medicineId,
     required int quantity,
-    String pharmacy = 'Local pharmacy',
+    String pharmacy = '',
   }) async {
     final medicine = findById(medicineId);
     if (medicine == null || quantity <= 0) return;

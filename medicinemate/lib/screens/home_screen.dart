@@ -14,6 +14,7 @@ import '../services/preferences_service.dart';
 import 'add_medicine_screen.dart';
 import 'medicine_detail_screen.dart';
 import '../widgets/medicine_card.dart';
+import '../widgets/notification_badge_button.dart';
 import '../widgets/state_views.dart';
 import '../utils/friendly_errors.dart';
 
@@ -326,13 +327,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         title: const Text("Today's Medication"),
-        actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {},
-            icon: const Icon(Icons.notifications),
-          ),
-        ],
+        actions: const [NotificationBadgeButton()],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

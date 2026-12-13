@@ -12,13 +12,21 @@ import 'notifications_screen.dart';
 import 'prescription_vault_screen.dart';
 import 'settings_screen.dart';
 import 'streaks_badges_screen.dart';
-import 'ai_assistant_screen.dart';
+import 'edit_profile_screen.dart';
+import 'help_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   Future<void> _logout(BuildContext context) async {
     await context.read<AuthProvider>().logout();
+  }
+
+  void _editProfile(BuildContext context) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+    );
   }
 
   @override
@@ -98,7 +106,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
-                      onPressed: () {},
+                      onPressed: () => _editProfile(context),
                       icon: const Icon(Icons.edit),
                       label: const Text('Edit Profile'),
                     ),
@@ -161,6 +169,7 @@ class ProfileScreen extends StatelessWidget {
                 _profileTile(
                   icon: Icons.person_outline,
                   title: 'Personal Information',
+                  onTap: () => _editProfile(context),
                 ),
                 _profileTile(
                   icon: Icons.people_outline,
@@ -221,13 +230,13 @@ class ProfileScreen extends StatelessWidget {
                   },
                 ),
                 _profileTile(
-                  icon: Icons.smart_toy_outlined,
-                  title: 'Help & AI Assistant',
+                  icon: Icons.help_outline,
+                  title: 'Help & Support',
                   onTap: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const AiAssistantScreen(),
+                        builder: (_) => const HelpScreen(),
                       ),
                     );
                   },

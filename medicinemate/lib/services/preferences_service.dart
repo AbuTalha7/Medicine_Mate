@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PreferencesService {
+  static const notificationReadIdsKey = 'notifications.in_app_read_ids';
+  static const refillAlertsEnabledKey = 'notifications.refill_alerts_enabled';
+  static const appointmentRemindersEnabledKey =
+      'notifications.appointment_reminders_enabled';
+
+  static final ValueNotifier<int> notificationPreferencesRevision =
+      ValueNotifier(0);
+
   static const themeModeKey = 'appearance.theme_mode';
   static const seedColorKey = 'appearance.seed_color';
   static const lastFilterKey = 'medicine.last_filter';
@@ -13,6 +21,8 @@ class PreferencesService {
   static const defaultSeedColor = 0xFF1F7A8C;
   static const defaultLastFilter = 'All';
   static const defaultDoseRemindersEnabled = true;
+  static const defaultRefillAlertsEnabled = true;
+  static const defaultAppointmentRemindersEnabled = false;
 
   SharedPreferences? _preferences;
 
@@ -118,6 +128,66 @@ class PreferencesService {
       await preferences.setBool(doseReminderPermissionExplainedKey, true);
     } catch (error) {
       debugPrint('Could not save reminder permission prompt state: $error');
+    }
+  }
+
+  Future<Set<String>> loadReadNotificationIds() async {
+    final preferences = await _getPreferences();
+    return (preferences.getStringList(notificationReadIdsKey) ?? const [])
+        .toSet();
+  }
+
+  Future<void> saveReadNotificationIds(Set<String> ids) async {
+    final preferences = await _getPreferences();
+    final saved = await preferences.setStringList(
+      notificationReadIdsKey,
+      ids.toList()..sort(),
+    );
+    if (!saved) throw StateError('Could not save notification read status.');
+    notificationPreferencesRevision.value++;
+  }
+
+  Future<bool> loadRefillAlertsEnabled() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getBool(refillAlertsEnabledKey) ??
+          defaultRefillAlertsEnabled;
+    } catch (error) {
+      debugPrint('Could not load refill alert setting: $error');
+      return defaultRefillAlertsEnabled;
+    }
+  }
+
+  Future<void> saveRefillAlertsEnabled(bool enabled) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setBool(refillAlertsEnabledKey, enabled);
+      notificationPreferencesRevision.value++;
+    } catch (error) {
+      debugPrint('Could not save refill alert setting: $error');
+      rethrow;
+    }
+  }
+
+  Future<bool> loadAppointmentRemindersEnabled() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getBool(appointmentRemindersEnabledKey) ??
+          defaultAppointmentRemindersEnabled;
+    } catch (error) {
+      debugPrint('Could not load appointment reminder setting: $error');
+      return defaultAppointmentRemindersEnabled;
+    }
+  }
+
+  Future<void> saveAppointmentRemindersEnabled(bool enabled) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setBool(appointmentRemindersEnabledKey, enabled);
+      notificationPreferencesRevision.value++;
+    } catch (error) {
+      debugPrint('Could not save appointment reminder setting: $error');
+      rethrow;
     }
   }
 }
