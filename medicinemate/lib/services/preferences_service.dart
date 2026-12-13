@@ -6,6 +6,8 @@ class PreferencesService {
   static const refillAlertsEnabledKey = 'notifications.refill_alerts_enabled';
   static const appointmentRemindersEnabledKey =
       'notifications.appointment_reminders_enabled';
+  static const emergencyNumberKey = 'emergency.number';
+  static const emergencyContactNumberKey = 'emergency.contact_number';
 
   static final ValueNotifier<int> notificationPreferencesRevision =
       ValueNotifier(0);
@@ -23,6 +25,7 @@ class PreferencesService {
   static const defaultDoseRemindersEnabled = true;
   static const defaultRefillAlertsEnabled = true;
   static const defaultAppointmentRemindersEnabled = false;
+  static const defaultEmergencyNumber = '1122';
 
   SharedPreferences? _preferences;
 
@@ -189,5 +192,44 @@ class PreferencesService {
       debugPrint('Could not save appointment reminder setting: $error');
       rethrow;
     }
+  }
+
+  Future<String> loadEmergencyNumber() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getString(emergencyNumberKey) ??
+          defaultEmergencyNumber;
+    } catch (error) {
+      debugPrint('Could not load emergency number: $error');
+      return defaultEmergencyNumber;
+    }
+  }
+
+  Future<void> saveEmergencyNumber(String number) async {
+    final preferences = await _getPreferences();
+    final saved = await preferences.setString(
+      emergencyNumberKey,
+      number.trim(),
+    );
+    if (!saved) throw StateError('Could not save emergency number.');
+  }
+
+  Future<String> loadEmergencyContactNumber() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getString(emergencyContactNumberKey) ?? '';
+    } catch (error) {
+      debugPrint('Could not load emergency contact number: $error');
+      return '';
+    }
+  }
+
+  Future<void> saveEmergencyContactNumber(String number) async {
+    final preferences = await _getPreferences();
+    final normalized = number.trim();
+    final saved = normalized.isEmpty
+        ? await preferences.remove(emergencyContactNumberKey)
+        : await preferences.setString(emergencyContactNumberKey, normalized);
+    if (!saved) throw StateError('Could not save emergency contact number.');
   }
 }

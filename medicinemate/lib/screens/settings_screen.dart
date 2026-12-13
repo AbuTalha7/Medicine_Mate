@@ -16,6 +16,7 @@ import '../services/notification_service.dart';
 import '../services/preferences_service.dart';
 import '../theme/theme_controller.dart';
 import '../utils/demo_data.dart';
+import '../utils/emergency_number.dart';
 import 'onboarding_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -33,6 +34,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _pushNotifications = false;
   bool _doseRemindersLoading = true;
   bool _demoOperationInProgress = false;
+  bool _emergencySettingsLoading = true;
+  bool _savingEmergencySettings = false;
+  final _emergencySettingsFormKey = GlobalKey<FormState>();
+  final _emergencyNumberController = TextEditingController();
+  final _emergencyContactController = TextEditingController();
   final List<Color> _themeColors = const [
     Color(0xFF1F7A8C),
     Colors.blue,
@@ -45,6 +51,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _pushNotifications = FirebaseMessagingService.instance.isRegistered;
     _loadDoseReminderPreference();
+    _loadEmergencySettings();
+  }
+
+  Future<void> _loadEmergencySettings() async {
+    final values = await Future.wait([
+      _preferences.loadEmergencyNumber(),
+      _preferences.loadEmergencyContactNumber(),
+    ]);
+    if (!mounted) return;
+    _emergencyNumberController.text = values[0];
+    _emergencyContactController.text = values[1];
+    setState(() => _emergencySettingsLoading = false);
+  }
+
+  Future<void> _saveEmergencySettings() async {
+    if (_savingEmergencySettings ||
+        !(_emergencySettingsFormKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    setState(() => _savingEmergencySettings = true);
+    try {
+      await Future.wait([
+        _preferences.saveEmergencyNumber(_emergencyNumberController.text),
+        _preferences.saveEmergencyContactNumber(
+          _emergencyContactController.text,
+        ),
+      ]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Emergency contact settings saved.')),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Saving emergency contact settings failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save emergency contact settings.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _savingEmergencySettings = false);
+    }
   }
 
   Future<void> _loadDoseReminderPreference() async {
@@ -200,6 +249,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _emergencyNumberController.dispose();
+    _emergencyContactController.dispose();
+    super.dispose();
   }
 
   Widget _switchTile({
@@ -577,6 +633,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: Text('Coming soon'),
                   enabled: false,
                 ),
+                if (_emergencySettingsLoading)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(),
+                  )
+                else
+                  Form(
+                    key: _emergencySettingsFormKey,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          TextFormField(
+                            controller: _emergencyNumberController,
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[0-9+]'),
+                              ),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Emergency number',
+                              helperText: 'Default for Pakistan: 1122',
+                            ),
+                            validator: validateEmergencyNumber,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _emergencyContactController,
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[0-9+]'),
+                              ),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Emergency contact number (optional)',
+                            ),
+                            validator: validateOptionalEmergencyContact,
+                          ),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton(
+                              onPressed: _savingEmergencySettings
+                                  ? null
+                                  : _saveEmergencySettings,
+                              child: _savingEmergencySettings
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text('Save emergency settings'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -17,10 +17,6 @@ List<DoseLog> generateDailyDoses(Medicine medicine, DateTime date) {
 
   final day = DateTime(date.year, date.month, date.day);
   final startMinutes = time.hour * 60 + time.minute;
-  final dateId =
-      '${day.year.toString().padLeft(4, '0')}-'
-      '${day.month.toString().padLeft(2, '0')}-'
-      '${day.day.toString().padLeft(2, '0')}';
   return List.generate(count, (slot) {
     final minutes = (startMinutes + slot * (24 ~/ count) * 60) % (24 * 60);
     final scheduledTime = DateTime(
@@ -31,10 +27,22 @@ List<DoseLog> generateDailyDoses(Medicine medicine, DateTime date) {
       minutes % 60,
     );
     return DoseLog(
-      id: '${medicine.id}_${dateId}_$slot',
+      id: doseLogIdForSlot(medicine.id, day, slot),
       medicineId: medicine.id,
       scheduledTime: scheduledTime,
       status: DoseStatus.upcoming,
     );
   });
+}
+
+String doseLogIdForSlot(String medicineId, DateTime date, int slotIndex) {
+  if (slotIndex < 0) {
+    throw ArgumentError.value(slotIndex, 'slotIndex', 'Must be non-negative.');
+  }
+  final day = DateTime(date.year, date.month, date.day);
+  final dateId =
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+  return '${medicineId}_${dateId}_$slotIndex';
 }

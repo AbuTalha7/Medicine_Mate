@@ -13,6 +13,7 @@ import '../models/appointment.dart';
 import '../models/dose_log.dart';
 import '../models/medicine.dart';
 import '../utils/dose_reminder_planner.dart';
+import '../utils/dose_notification_action.dart';
 
 typedef DoseNotificationHandler = Future<void> Function(String medicineId);
 
@@ -46,7 +47,9 @@ class NotificationService
   bool _exactAlarmFallbackReported = false;
   Future<void>? _initializing;
   DoseNotificationHandler? _doseNotificationHandler;
+  VoidCallback? _pendingDoseActionListener;
   String? _pendingMedicineId;
+  final PendingDoseActionHolder pendingDoseActions = PendingDoseActionHolder();
 
   static const doseChannelId = 'dose_reminders';
   static const appointmentChannelId = 'appointment_reminders';
@@ -61,6 +64,10 @@ class NotificationService
 
   void setDoseNotificationHandler(DoseNotificationHandler handler) {
     _doseNotificationHandler = handler;
+  }
+
+  void setPendingDoseActionListener(VoidCallback? listener) {
+    _pendingDoseActionListener = listener;
   }
 
   String? takePendingMedicineId() {
@@ -122,16 +129,15 @@ class NotificationService
 
       await _plugin.initialize(
         settings: settings,
-        onDidReceiveNotificationResponse: (response) {
-          _handlePayload(response.payload);
-        },
+        onDidReceiveNotificationResponse: _handleNotificationResponse,
       );
       await _createChannels();
       _initialized = true;
 
       final launchDetails = await _plugin.getNotificationAppLaunchDetails();
       if (launchDetails?.didNotificationLaunchApp == true) {
-        _handlePayload(launchDetails?.notificationResponse?.payload);
+        final response = launchDetails?.notificationResponse;
+        if (response != null) _handleNotificationResponse(response);
       }
     } catch (error, stackTrace) {
       debugPrint('Notification initialization failed: $error');
@@ -261,6 +267,7 @@ class NotificationService
           'type': 'dose',
           'medicineId': reminder.medicineId,
           'slotIndex': reminder.slotIndex,
+          'scheduledTime': reminder.scheduledTime.toIso8601String(),
         }),
       );
     } catch (error, stackTrace) {
@@ -281,6 +288,22 @@ class NotificationService
       debugPrint('Medicine notification cancellation failed: $error');
       debugPrintStack(stackTrace: stackTrace);
     }
+  }
+
+  Future<void> cancelNotification(int notificationId) async {
+    if (!isSupported) return;
+    try {
+      await init();
+      await _plugin.cancel(id: notificationId);
+    } catch (error, stackTrace) {
+      debugPrint('Notification cancellation failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  Future<void> cancelSnooze(String doseLogId) async {
+    if (!isSupported) return;
+    await cancelNotification(snoozeNotificationId(doseLogId));
   }
 
   Future<void> cancelDoseReminders() async {
@@ -350,7 +373,11 @@ class NotificationService
     }
   }
 
-  Future<void> scheduleSnooze(DoseLog doseLog, int minutes) async {
+  Future<void> scheduleSnooze(
+    DoseLog doseLog,
+    int minutes, {
+    required int slotIndex,
+  }) async {
     if (!isSupported) return;
     try {
       await init();
@@ -365,9 +392,9 @@ class NotificationService
         androidScheduleMode: await _androidScheduleMode(),
         payload: jsonEncode({
           'type': 'dose',
-          'doseLogId': doseLog.id,
           'medicineId': doseLog.medicineId,
-          'doseTime': doseLog.scheduledTime.toIso8601String(),
+          'slotIndex': slotIndex,
+          'scheduledTime': doseLog.scheduledTime.toIso8601String(),
         }),
       );
     } catch (error, stackTrace) {
@@ -550,6 +577,23 @@ class NotificationService
         importance: critical ? Importance.max : Importance.high,
         priority: critical ? Priority.max : Priority.high,
         playSound: true,
+        actions: const [
+          AndroidNotificationAction(
+            doseTakenActionId,
+            'Taken',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            doseSnoozeActionId,
+            'Snooze 10 min',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            doseSkipActionId,
+            'Skip',
+            showsUserInterface: true,
+          ),
+        ],
       ),
       iOS: const DarwinNotificationDetails(presentSound: true),
     );
@@ -605,6 +649,26 @@ class NotificationService
     for (final channel in channels) {
       await android?.createNotificationChannel(channel);
     }
+  }
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    final actionId = response.actionId;
+    if (actionId != null && actionId.isNotEmpty) {
+      final action = parseDoseNotificationAction(
+        actionId,
+        response.payload,
+        notificationId: response.id,
+      );
+      if (action == null) {
+        debugPrint('Ignoring an invalid dose notification action.');
+        return;
+      }
+      if (pendingDoseActions.enqueue(action)) {
+        _pendingDoseActionListener?.call();
+      }
+      return;
+    }
+    _handlePayload(response.payload);
   }
 
   void _handlePayload(String? payload) {

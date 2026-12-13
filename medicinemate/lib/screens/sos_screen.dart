@@ -1,7 +1,13 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import 'sos_sent_screen.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../services/preferences_service.dart';
+import '../utils/emergency_number.dart';
 import '../widgets/preview_feature_banner.dart';
+import 'sos_sent_screen.dart';
 
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key});
@@ -11,6 +17,89 @@ class SosScreen extends StatefulWidget {
 }
 
 class _SosScreenState extends State<SosScreen> {
+  final _preferences = PreferencesService();
+  String _emergencyNumber = PreferencesService.defaultEmergencyNumber;
+  String _emergencyContactNumber = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadEmergencyNumbers());
+  }
+
+  Future<void> _loadEmergencyNumbers() async {
+    final values = await Future.wait([
+      _preferences.loadEmergencyNumber(),
+      _preferences.loadEmergencyContactNumber(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _emergencyNumber = values[0];
+      _emergencyContactNumber = values[1];
+    });
+  }
+
+  Future<void> _callEmergencyNumber() async {
+    final number = await _preferences.loadEmergencyNumber();
+    if (!mounted) return;
+    setState(() => _emergencyNumber = number);
+    await _openDialer(number);
+  }
+
+  Future<void> _callEmergencyContact() async {
+    final number = await _preferences.loadEmergencyContactNumber();
+    if (!mounted) return;
+    setState(() => _emergencyContactNumber = number);
+    if (number.isNotEmpty) await _openDialer(number);
+  }
+
+  Future<void> _openDialer(String number) async {
+    if (validateEmergencyNumber(number) != null ||
+        kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      await _showDialerUnavailable(number);
+      return;
+    }
+
+    try {
+      final opened = await launchUrl(
+        Uri(scheme: 'tel', path: number),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) await _showDialerUnavailable(number);
+    } catch (error, stackTrace) {
+      debugPrint('Opening the phone dialer failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) await _showDialerUnavailable(number);
+    }
+  }
+
+  Future<void> _showDialerUnavailable(String number) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Dialer unavailable'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('You can dial this number from your phone:'),
+            const SizedBox(height: 8),
+            SelectableText(number),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _confirmSend() {
     showDialog<void>(
       context: context,
@@ -75,6 +164,30 @@ class _SosScreenState extends State<SosScreen> {
                   textAlign: TextAlign.center,
                 ),
               ),
+              const Text(
+                "Use this button to open your phone's dialer.",
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _callEmergencyNumber,
+                  icon: const Icon(Icons.phone),
+                  label: Text('Call emergency number ($_emergencyNumber)'),
+                ),
+              ),
+              if (_emergencyContactNumber.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _callEmergencyContact,
+                    icon: const Icon(Icons.contact_phone),
+                    label: const Text('Call my emergency contact'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               _sosButton(),
               const SizedBox(height: 8),
