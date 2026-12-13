@@ -1,0 +1,31 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "medicine-mate",
+          "appId": "1:573890247005:android:5708b99878d9415a2310b4",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "medicine-mate",
+          "configurations": {
+            "android": "1:573890247005:android:5708b99878d9415a2310b4",
+            "ios": "1:573890247005:ios:9b802c094342fc1a2310b4",
+            "macos": "1:573890247005:ios:9b802c094342fc1a2310b4",
+            "web": "1:573890247005:web:f8f16498d33b7a7f2310b4",
+            "windows": "1:573890247005:web:ef408c848046e3512310b4"
+          }
+        }
+      }
+    }
+  }
+}

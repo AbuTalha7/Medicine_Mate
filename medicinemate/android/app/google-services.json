@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "573890247005",
+    "project_id": "medicine-mate",
+    "storage_bucket": "medicine-mate.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:573890247005:android:5708b99878d9415a2310b4",
+        "android_client_info": {
+          "package_name": "com.example.medicine_mate"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBo8QX8VTl4V5xfxxlgou5QSfvPBYUb0CU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

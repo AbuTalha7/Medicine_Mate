@@ -1,0 +1,123 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class PreferencesService {
+  static const themeModeKey = 'appearance.theme_mode';
+  static const seedColorKey = 'appearance.seed_color';
+  static const lastFilterKey = 'medicine.last_filter';
+  static const doseRemindersEnabledKey = 'notifications.dose_reminders_enabled';
+  static const doseReminderPermissionExplainedKey =
+      'notifications.dose_permission_explained';
+
+  static const defaultThemeMode = ThemeMode.system;
+  static const defaultSeedColor = 0xFF1F7A8C;
+  static const defaultLastFilter = 'All';
+  static const defaultDoseRemindersEnabled = true;
+
+  SharedPreferences? _preferences;
+
+  Future<SharedPreferences> _getPreferences() async =>
+      _preferences ??= await SharedPreferences.getInstance();
+
+  Future<ThemeMode> loadThemeMode() async {
+    try {
+      final preferences = await _getPreferences();
+      return switch (preferences.getString(themeModeKey)) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => defaultThemeMode,
+      };
+    } catch (error) {
+      debugPrint('Could not load theme mode: $error');
+      return defaultThemeMode;
+    }
+  }
+
+  Future<void> saveThemeMode(ThemeMode mode) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setString(themeModeKey, mode.name);
+    } catch (error) {
+      debugPrint('Could not save theme mode: $error');
+    }
+  }
+
+  Future<Color> loadSeedColor() async {
+    try {
+      final preferences = await _getPreferences();
+      final value = preferences.getInt(seedColorKey);
+      return value == null ? const Color(defaultSeedColor) : Color(value);
+    } catch (error) {
+      debugPrint('Could not load seed color: $error');
+      return const Color(defaultSeedColor);
+    }
+  }
+
+  Future<void> saveSeedColor(Color color) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setInt(seedColorKey, color.toARGB32());
+    } catch (error) {
+      debugPrint('Could not save seed color: $error');
+    }
+  }
+
+  Future<String> loadLastFilter() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getString(lastFilterKey) ?? defaultLastFilter;
+    } catch (error) {
+      debugPrint('Could not load last filter: $error');
+      return defaultLastFilter;
+    }
+  }
+
+  Future<void> saveLastFilter(String filter) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setString(lastFilterKey, filter);
+    } catch (error) {
+      debugPrint('Could not save last filter: $error');
+    }
+  }
+
+  Future<bool> loadDoseRemindersEnabled() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getBool(doseRemindersEnabledKey) ??
+          defaultDoseRemindersEnabled;
+    } catch (error) {
+      debugPrint('Could not load dose reminder setting: $error');
+      return defaultDoseRemindersEnabled;
+    }
+  }
+
+  Future<void> saveDoseRemindersEnabled(bool enabled) async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setBool(doseRemindersEnabledKey, enabled);
+    } catch (error) {
+      debugPrint('Could not save dose reminder setting: $error');
+    }
+  }
+
+  Future<bool> loadDoseReminderPermissionExplained() async {
+    try {
+      final preferences = await _getPreferences();
+      return preferences.getBool(doseReminderPermissionExplainedKey) ?? false;
+    } catch (error) {
+      debugPrint('Could not load reminder permission prompt state: $error');
+      return false;
+    }
+  }
+
+  Future<void> saveDoseReminderPermissionExplained() async {
+    try {
+      final preferences = await _getPreferences();
+      await preferences.setBool(doseReminderPermissionExplainedKey, true);
+    } catch (error) {
+      debugPrint('Could not save reminder permission prompt state: $error');
+    }
+  }
+}

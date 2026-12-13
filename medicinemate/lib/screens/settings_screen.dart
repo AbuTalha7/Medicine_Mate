@@ -1,0 +1,608 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/appointment_provider.dart';
+import '../providers/dose_provider.dart';
+import '../providers/medicine_provider.dart';
+import '../repositories/medicine_repository.dart';
+import '../services/firebase_messaging_service.dart';
+import '../services/notification_service.dart';
+import '../services/preferences_service.dart';
+import '../theme/theme_controller.dart';
+import '../utils/demo_data.dart';
+import 'onboarding_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _preferences = PreferencesService();
+  bool _doseReminders = true;
+  bool _refillAlerts = true;
+  bool _appointmentReminders = false;
+  bool _pushNotifications = false;
+  bool _biometricLogin = false;
+  bool _doseRemindersLoading = true;
+  bool _demoOperationInProgress = false;
+  String _language = 'English';
+  final List<Color> _themeColors = const [
+    Color(0xFF1F7A8C),
+    Colors.blue,
+    Colors.green,
+    Colors.purple,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _pushNotifications = FirebaseMessagingService.instance.isRegistered;
+    _loadDoseReminderPreference();
+  }
+
+  Future<void> _loadDoseReminderPreference() async {
+    final enabled = await _preferences.loadDoseRemindersEnabled();
+    if (!mounted) return;
+    setState(() {
+      _doseReminders = enabled;
+      _doseRemindersLoading = false;
+    });
+  }
+
+  Future<void> _setDoseReminders(bool enabled) async {
+    await _preferences.saveDoseRemindersEnabled(enabled);
+    if (!mounted) return;
+    setState(() => _doseReminders = enabled);
+    final service = NotificationService.instance;
+    await service.syncDoseReminders(
+      context.read<MedicineProvider>().medicines,
+      enabled: enabled,
+    );
+    if (enabled &&
+        service.isSupported &&
+        !await service.areNotificationsEnabled() &&
+        mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Turn on notifications to receive dose reminders.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendTestNotification() async {
+    final service = NotificationService.instance;
+    if (!service.isSupported) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Dose reminders are not supported on this device.'),
+        ),
+      );
+      return;
+    }
+    if (!await service.areNotificationsEnabled()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Turn on notifications to send a test reminder.'),
+        ),
+      );
+      return;
+    }
+    final sent = await service.showTestNotification();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent
+              ? 'Sent a test notification and scheduled one for 1 minute.'
+              : 'Could not schedule the test notifications.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showScheduledReminders() async {
+    List<PendingNotificationRequest> pending;
+    try {
+      pending = await NotificationService.instance.pendingNotifications();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load scheduled reminders: $error')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Scheduled reminders'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: pending.isEmpty
+              ? const Text('No pending notifications.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: pending
+                      .map(
+                        (request) => ListTile(
+                          dense: true,
+                          title: Text(
+                            request.title ?? 'Notification ${request.id}',
+                          ),
+                          subtitle: Text(request.body ?? request.payload ?? ''),
+                          trailing: Text('${request.id}'),
+                        ),
+                      )
+                      .toList(),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionHeading(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 16, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _switchTile({
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return SwitchListTile(
+      title: Text(title),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+
+  Future<void> _setPushNotifications(bool enabled) async {
+    try {
+      if (enabled) {
+        const vapidKey = String.fromEnvironment('FIREBASE_VAPID_KEY');
+        final installationId = await FirebaseMessagingService.instance
+            .requestPermissionAndRegister(
+              vapidKey: vapidKey.isEmpty ? null : vapidKey,
+            );
+        if (!mounted) return;
+        if (installationId == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Notification permission was denied.'),
+            ),
+          );
+          return;
+        }
+      } else {
+        await FirebaseMessagingService.instance.disable();
+      }
+
+      if (mounted) setState(() => _pushNotifications = enabled);
+    } on FirebaseException catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(exception.message ?? 'Could not update notifications.'),
+        ),
+      );
+    } on ArgumentError catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(exception.message ?? 'Invalid push settings.')),
+      );
+    } on UnsupportedError catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            exception.message ?? 'Firebase Messaging is unavailable.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    themeModeNotifier.value = mode;
+    await _preferences.saveThemeMode(mode);
+  }
+
+  Future<void> _setSeedColor(Color color) async {
+    themeSeedColorNotifier.value = color;
+    await _preferences.saveSeedColor(color);
+  }
+
+  Future<void> _resetAppearance() async {
+    themeModeNotifier.value = ThemeMode.light;
+    themeSeedColorNotifier.value = const Color(
+      PreferencesService.defaultSeedColor,
+    );
+    await _preferences.saveThemeMode(ThemeMode.light);
+    await _preferences.saveSeedColor(
+      const Color(PreferencesService.defaultSeedColor),
+    );
+  }
+
+  Future<bool> _confirmAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    bool destructive = false,
+  }) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(title),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: destructive
+                    ? FilledButton.styleFrom(
+                        backgroundColor: Theme.of(context).colorScheme.error,
+                        foregroundColor: Theme.of(context).colorScheme.onError,
+                      )
+                    : null,
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(confirmLabel),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _loadDemoData() async {
+    if (_demoOperationInProgress) return;
+    final medicineProvider = context.read<MedicineProvider>();
+    final doseProvider = context.read<DoseProvider>();
+    final appointmentProvider = context.read<AppointmentProvider>();
+    final confirmed = await _confirmAction(
+      title: 'Load demo data?',
+      message: 'Add six sample medicines, 14 days of dose history, two appointments and three refill records to this account. Existing records will remain.',
+      confirmLabel: 'Load demo data',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _demoOperationInProgress = true);
+    try {
+      final image = await rootBundle.load('assets/images/medicine.png');
+      final photoBase64 = base64Encode(
+        image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
+      );
+      final bundle = generateDemoData(photoBase64: photoBase64);
+      final repository = medicineProvider.repository;
+      await repository.saveDemoData(
+        medicines: bundle.medicines,
+        doseLogs: bundle.doseLogs,
+        appointments: bundle.appointments,
+        refills: bundle.refills,
+      );
+      await Future.wait([
+        medicineProvider.load(),
+        doseProvider.load(),
+        appointmentProvider.load(),
+      ]);
+      await NotificationService.instance.syncDoseReminders(
+        medicineProvider.medicines,
+        enabled: await _preferences.loadDoseRemindersEnabled(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Demo data loaded for this account.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load demo data: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _demoOperationInProgress = false);
+    }
+  }
+
+  Future<void> _clearAllData() async {
+    if (_demoOperationInProgress) return;
+    final medicineProvider = context.read<MedicineProvider>();
+    final doseProvider = context.read<DoseProvider>();
+    final appointmentProvider = context.read<AppointmentProvider>();
+    final confirmed = await _confirmAction(
+      title: 'Delete all your data?',
+      message: 'This permanently deletes all medicines, dose logs, appointments and refill records from the current account, and cancels scheduled reminders. This cannot be undone.',
+      confirmLabel: 'DELETE EVERYTHING',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _demoOperationInProgress = true);
+    try {
+      final MedicineRepository repository = medicineProvider.repository;
+      await repository.clearAllUserData();
+      await NotificationService.instance.cancelAll();
+      await Future.wait([
+        medicineProvider.load(),
+        doseProvider.load(),
+        appointmentProvider.load(),
+      ]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('All data for this account was cleared.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not clear account data: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _demoOperationInProgress = false);
+    }
+  }
+
+  Future<void> _replayIntro() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const OnboardingScreen(replay: true)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          _sectionHeading('Appearance'),
+          Card(
+            child: Column(
+              children: [
+                ValueListenableBuilder<ThemeMode>(
+                  valueListenable: themeModeNotifier,
+                  builder: (context, mode, _) => _switchTile(
+                    title: 'Dark Mode',
+                    value: mode == ThemeMode.dark,
+                    onChanged: (value) =>
+                        _setThemeMode(value ? ThemeMode.dark : ThemeMode.light),
+                  ),
+                ),
+                ValueListenableBuilder<ThemeMode>(
+                  valueListenable: themeModeNotifier,
+                  builder: (context, mode, _) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ThemeMode.light,
+                          label: Text('Light'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.dark,
+                          label: Text('Dark'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.system,
+                          label: Text('System'),
+                        ),
+                      ],
+                      selected: {mode},
+                      onSelectionChanged: (selection) {
+                        _setThemeMode(selection.first);
+                      },
+                    ),
+                  ),
+                ),
+                ValueListenableBuilder<Color>(
+                  valueListenable: themeSeedColorNotifier,
+                  builder: (context, selectedColor, _) => ListTile(
+                    leading: const Icon(Icons.palette_outlined),
+                    title: const Text('Theme color'),
+                    subtitle: Row(
+                      children: List.generate(
+                        _themeColors.length,
+                        (index) => Semantics(
+                          button: true,
+                          label: 'Select theme color ${index + 1}',
+                          child: GestureDetector(
+                            onTap: () => _setSeedColor(_themeColors[index]),
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              margin: const EdgeInsets.only(right: 12, top: 8),
+                              decoration: BoxDecoration(
+                                color: _themeColors[index],
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _themeColors[index] == selectedColor
+                                      ? Theme.of(context).colorScheme.onSurface
+                                      : Colors.transparent,
+                                  width: 3,
+                                ),
+                              ),
+                              child: _themeColors[index] == selectedColor
+                                  ? Icon(
+                                      Icons.check,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .surface,
+                                      size: 18,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.restart_alt),
+                  title: const Text('Reset appearance'),
+                  onTap: _resetAppearance,
+                ),
+              ],
+            ),
+          ),
+          _sectionHeading('Language'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.language),
+              title: const Text('App language'),
+              trailing: DropdownButton<String>(
+                value: _language,
+                underline: const SizedBox.shrink(),
+                items: const [
+                  DropdownMenuItem(value: 'English', child: Text('English')),
+                  DropdownMenuItem(value: 'Urdu', child: Text('Urdu')),
+                  DropdownMenuItem(value: 'Arabic', child: Text('Arabic')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _language = value);
+                  }
+                },
+              ),
+            ),
+          ),
+          _sectionHeading('Notifications'),
+          Card(
+            child: Column(
+              children: [
+                if (kIsWeb)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'Reminders and push notifications are available in the Android app.',
+                    ),
+                  )
+                else ...[
+                  _switchTile(
+                    title: 'Dose reminders',
+                    value: _doseReminders,
+                    onChanged: _doseRemindersLoading
+                        ? (_) {}
+                        : _setDoseReminders,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.notifications_active_outlined),
+                    title: const Text('Send test notification'),
+                    onTap: _sendTestNotification,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.schedule_outlined),
+                    title: const Text('Show scheduled reminders'),
+                    onTap: _showScheduledReminders,
+                  ),
+                  Card(
+                    margin: const EdgeInsets.all(12),
+                    child: ListTile(
+                      leading: const Icon(Icons.tips_and_updates_outlined),
+                      title: const Text(
+                        'If reminders arrive late, allow MedicineMate to run in the background',
+                      ),
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: NotificationService.instance.openAppSettings,
+                    ),
+                  ),
+                ],
+                _switchTile(
+                  title: 'Refill alerts',
+                  value: _refillAlerts,
+                  onChanged: (value) => setState(() => _refillAlerts = value),
+                ),
+                _switchTile(
+                  title: 'Appointment reminders',
+                  value: _appointmentReminders,
+                  onChanged: (value) =>
+                      setState(() => _appointmentReminders = value),
+                ),
+                if (!kIsWeb)
+                  _switchTile(
+                    title: 'Firebase push notifications',
+                    value: _pushNotifications,
+                    onChanged: _setPushNotifications,
+                  ),
+              ],
+            ),
+          ),
+          _sectionHeading('Security'),
+          Card(
+            child: _switchTile(
+              title: 'Biometric login',
+              value: _biometricLogin,
+              onChanged: (value) => setState(() => _biometricLogin = value),
+            ),
+          ),
+          _sectionHeading('Demo tools'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.science_outlined),
+                  title: const Text('Load demo data'),
+                  subtitle: const Text(
+                    'Add sample medicines, dose history, appointments and refills.',
+                  ),
+                  enabled: !_demoOperationInProgress,
+                  onTap: _loadDemoData,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.delete_sweep_outlined),
+                  title: const Text('Clear all my data'),
+                  subtitle: const Text(
+                    'Permanently remove this account medicines and health records.',
+                  ),
+                  enabled: !_demoOperationInProgress,
+                  onTap: _clearAllData,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.replay),
+                  title: const Text('Replay intro'),
+                  onTap: _replayIntro,
+                ),
+              ],
+            ),
+          ),
+          _sectionHeading('About'),
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('App version'),
+              trailing: Text('1.0.0'),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}

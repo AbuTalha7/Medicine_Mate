@@ -1,126 +1,693 @@
-import 'package:flutter/material.dart';
-import '../models/medicine.dart';
-import '../widgets/medicine_card.dart';
+import 'dart:async';
 
-class HomeScreen extends StatelessWidget {
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/dose_log.dart';
+import '../models/medicine.dart';
+import '../providers/auth_provider.dart';
+import '../providers/dose_provider.dart';
+import '../providers/medicine_provider.dart';
+import '../services/notification_service.dart';
+import '../services/preferences_service.dart';
+import 'add_medicine_screen.dart';
+import 'medicine_detail_screen.dart';
+import '../widgets/medicine_card.dart';
+import '../widgets/state_views.dart';
+import '../utils/friendly_errors.dart';
+
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-  // Dummy data (real data comes in Assignment 4)
-  final List<Medicine> medicines = const [
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const List<Medicine> _sampleMedicines = [
     Medicine(
-        name: 'Panadol',
-        dosage: '500 mg',
-        frequency: 'Twice daily',
-        time: '8:00 AM',
-        foodInstruction: 'After food',
-        remainingStock: 12),
+      name: 'Panadol',
+      dosage: '500 mg',
+      frequency: 'Twice daily',
+      time: '8:00 AM',
+      foodInstruction: 'After food',
+      remainingStock: 12,
+      category: 'Tablet',
+    ),
     Medicine(
-        name: 'Insulin',
-        dosage: '10 units',
-        frequency: 'Once daily',
-        time: '9:00 AM',
-        foodInstruction: 'Before food',
-        remainingStock: 5),
+      name: 'Amoxicillin',
+      dosage: '250 mg',
+      frequency: 'Three times daily',
+      time: '9:00 AM',
+      foodInstruction: 'After food',
+      remainingStock: 20,
+      category: 'Capsule',
+    ),
     Medicine(
-        name: 'Vitamin D',
-        dosage: '1000 IU',
-        frequency: 'Once daily',
-        time: '1:00 PM',
-        foodInstruction: 'With food',
-        remainingStock: 30),
+      name: 'Vitamin D',
+      dosage: '1000 IU',
+      frequency: 'Once daily',
+      time: '1:00 PM',
+      foodInstruction: 'With food',
+      remainingStock: 30,
+      category: 'Tablet',
+    ),
     Medicine(
-        name: 'Metformin',
-        dosage: '500 mg',
-        frequency: 'Twice daily',
-        time: '8:00 PM',
-        foodInstruction: 'After food',
-        remainingStock: 18),
+      name: 'Cetirizine',
+      dosage: '10 mg',
+      frequency: 'Once daily',
+      time: '8:00 PM',
+      foodInstruction: 'After food',
+      remainingStock: 14,
+      category: 'Tablet',
+    ),
+    Medicine(
+      name: 'Metformin',
+      dosage: '500 mg',
+      frequency: 'Twice daily',
+      time: '8:30 PM',
+      foodInstruction: 'After food',
+      remainingStock: 18,
+      category: 'Tablet',
+    ),
   ];
 
+  bool _isAddingSamples = false;
+  bool _remindersOff = false;
+  bool _reminderBannerDismissed = false;
+  bool _checkingReminderPermission = false;
+  final _searchController = TextEditingController();
+  final _preferences = PreferencesService();
+  Timer? _debounce;
+  String _searchQuery = '';
+  String _selectedFilter = 'All';
+  MedicineSortOption _sortOption = MedicineSortOption.nameAscending;
+  bool _filterPreferenceLoaded = false;
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text("Today's Medication"),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 12),
-            child: Icon(Icons.notifications),
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _searchController.addListener(_onSearchChanged);
+    unawaited(_refreshReminderBanner());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshReminderBanner());
+    }
+  }
+
+  Future<void> _refreshReminderBanner() async {
+    if (kIsWeb) return;
+    if (_checkingReminderPermission) return;
+    _checkingReminderPermission = true;
+    try {
+      final enabled = await _preferences.loadDoseRemindersEnabled();
+      final service = NotificationService.instance;
+      final remindersOff =
+          enabled &&
+          service.isSupported &&
+          !await service.areNotificationsEnabled();
+      if (!mounted) return;
+      if (_remindersOff != remindersOff) {
+        setState(() {
+          _remindersOff = remindersOff;
+          if (!remindersOff) _reminderBannerDismissed = false;
+        });
+      }
+    } finally {
+      _checkingReminderPermission = false;
+    }
+  }
+
+  Future<void> _openNotificationSettings() =>
+      NotificationService.instance.openNotificationSettings();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filterPreferenceLoaded) return;
+    _filterPreferenceLoaded = true;
+    unawaited(_loadFilterPreference());
+  }
+
+  Future<void> _loadFilterPreference() async {
+    final savedFilter = await _preferences.loadLastFilter();
+    if (!mounted) return;
+    setState(() {
+      _selectedFilter = savedFilter;
+    });
+  }
+
+  void _onSearchChanged() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _searchQuery = _searchController.text);
+    });
+  }
+
+  void _clearFilters() {
+    _debounce?.cancel();
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedFilter = 'All';
+    });
+    unawaited(_preferences.saveLastFilter('All'));
+  }
+
+  void _selectFilter(String filter) {
+    setState(() => _selectedFilter = filter);
+    unawaited(_preferences.saveLastFilter(filter));
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addSampleMedicines() async {
+    setState(() => _isAddingSamples = true);
+    try {
+      final medicineProvider = context.read<MedicineProvider>();
+      for (final medicine in _sampleMedicines) {
+        await medicineProvider
+            .addMedicine(medicine)
+            .timeout(const Duration(seconds: 15));
+      }
+    } catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            savingErrorMessage(exception, itemName: 'sample medicines'),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isAddingSamples = false);
+    }
+  }
+
+  Future<void> _openAddMedicine() async {
+    await Navigator.push<Medicine>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddMedicineScreen(
+          onSave: (medicine) =>
+              context.read<MedicineProvider>().addMedicine(medicine),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmDelete(Medicine medicine) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${medicine.name}?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Banner image with greeting text on top
-            Stack(
-              children: [
-                Image.asset(
-                  'assets/images/banner.png',
-                  width: double.infinity,
-                  height: 160,
-                  fit: BoxFit.cover,
+    );
+    return confirmed ?? false;
+  }
+
+  Future<bool> _deleteMedicine(Medicine medicine) async {
+    try {
+      final medicineProvider = context.read<MedicineProvider>();
+      final doseProvider = context.read<DoseProvider>();
+      await medicineProvider.deleteMedicine(medicine.id);
+      await doseProvider.load();
+      if (!mounted) return true;
+      _showDeletedSnackBar(medicine);
+      return true;
+    } catch (_) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not delete the medicine. Try again.'),
+        ),
+      );
+      return false;
+    }
+  }
+
+  void _showDeletedSnackBar(Medicine medicine) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${medicine.name} deleted'),
+        action: SnackBarAction(
+          label: 'UNDO',
+          onPressed: () async {
+            try {
+              await context.read<MedicineProvider>().addMedicine(medicine);
+            } catch (_) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Could not restore the medicine. Try again.'),
                 ),
-                const Positioned(
-                  left: 20,
-                  top: 40,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_refreshReminderBanner());
+    });
+    final authProvider = context.watch<AuthProvider>();
+    final medicineProvider = context.watch<MedicineProvider>();
+    final doseProvider = context.watch<DoseProvider>();
+    if (!medicineProvider.isLoading && medicineProvider.error == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(doseProvider.ensureTodayDoses());
+      });
+    }
+    final filterExists = {
+      'All',
+      'Low stock',
+      ...medicineProvider.categories,
+    }.contains(_selectedFilter);
+    final selectedFilter =
+        !medicineProvider.isLoading &&
+            medicineProvider.error == null &&
+            !filterExists
+        ? 'All'
+        : _selectedFilter;
+    if (!medicineProvider.isLoading &&
+        medicineProvider.error == null &&
+        !filterExists &&
+        _selectedFilter != 'All') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _selectedFilter == 'All') return;
+        setState(() => _selectedFilter = 'All');
+        unawaited(_preferences.saveLastFilter('All'));
+      });
+    }
+    final userName = authProvider.currentUser?.name.trim();
+    final greetingName = userName == null || userName.isEmpty
+        ? 'there'
+        : userName;
+    final medicineCount = medicineProvider.medicines.length;
+    final filteredMedicines = medicineProvider.filtered(
+      query: _searchQuery,
+      filter: selectedFilter,
+      sort: _sortOption,
+    );
+    final filtersActive =
+        _searchQuery.trim().isNotEmpty || selectedFilter != 'All';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Today's Medication"),
+        actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: () {},
+            icon: const Icon(Icons.notifications),
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Banner image with greeting text on top
+          Stack(
+            children: [
+              Image.asset(
+                'assets/images/banner.png',
+                width: double.infinity,
+                height: 160,
+                fit: BoxFit.cover,
+              ),
+              Positioned(
+                left: 20,
+                top: 40,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Good Morning, $greetingName',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$medicineCount ${medicineCount == 1 ? 'medicine' : 'medicines'} scheduled today',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          if (!kIsWeb && _remindersOff && !_reminderBannerDismissed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
                     children: [
-                      Text('Good Morning, Abu Talha',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold)),
-                      SizedBox(height: 6),
-                      Text('4 medicines scheduled today',
-                          style: TextStyle(color: Colors.white70)),
+                      const Expanded(
+                        child: Text('Reminders are off. Turn on notifications'),
+                      ),
+                      TextButton(
+                        onPressed: _openNotificationSettings,
+                        child: const Text('Turn on notifications'),
+                      ),
+                      IconButton(
+                        tooltip: 'Dismiss reminder notice',
+                        onPressed: () =>
+                            setState(() => _reminderBannerDismissed = true),
+                        icon: const Icon(Icons.close),
+                      ),
                     ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Streak row
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.local_fire_department, color: Colors.orange),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    doseProvider.currentStreak == 0
+                        ? 'Start your dose streak today'
+                        : '${doseProvider.currentStreak}-day streak! Keep it going',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.emoji_events, color: Colors.amber),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Schedule',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 6),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: 'Search medicines',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        onPressed: _searchController.clear,
+                        icon: const Icon(Icons.clear),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                for (final filter in [
+                  'All',
+                  ...medicineProvider.categories,
+                  'Low stock',
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(filter),
+                      selected: selectedFilter == filter,
+                      onSelected: (_) => _selectFilter(filter),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                if (filtersActive)
+                  Expanded(
+                    child: Text(
+                      'Showing ${filteredMedicines.length} of '
+                      '${medicineProvider.medicines.length} medicines',
+                    ),
+                  )
+                else
+                  const Spacer(),
+                PopupMenuButton<MedicineSortOption>(
+                  tooltip: 'Sort medicines',
+                  onSelected: (option) => setState(() => _sortOption = option),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: MedicineSortOption.nameAscending,
+                      child: Text('Name A-Z'),
+                    ),
+                    PopupMenuItem(
+                      value: MedicineSortOption.nameDescending,
+                      child: Text('Name Z-A'),
+                    ),
+                    PopupMenuItem(
+                      value: MedicineSortOption.lowestStock,
+                      child: Text('Lowest stock first'),
+                    ),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.sort),
+                        SizedBox(width: 4),
+                        Text('Sort'),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+          ),
+          const SizedBox(height: 6),
 
-            // Streak row
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: const [
-                  Icon(Icons.local_fire_department, color: Colors.orange),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text('5-day streak! Keep it going',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w600)),
-                  ),
-                  Icon(Icons.emoji_events, color: Colors.amber),
-                ],
-              ),
+          Expanded(
+            child: _buildMedicineList(
+              medicineProvider,
+              doseProvider,
+              filteredMedicines,
+              filtersActive,
             ),
-            const SizedBox(height: 16),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _openAddMedicine,
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
 
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Schedule',
-                  style:
-                      TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(height: 6),
-
-            // The reusable card, used once per medicine (4 times)
-            ...medicines.map((m) => MedicineCard(
-                  name: m.name,
-                  dosage: m.dosage,
-                  frequency: m.frequency,
-                  time: m.time,
-                  foodInstruction: m.foodInstruction,
-                  remainingStock: m.remainingStock,
-                )),
-            const SizedBox(height: 16),
-          ],
+  Widget _buildMedicineList(
+    MedicineProvider medicineProvider,
+    DoseProvider doseProvider,
+    List<Medicine> filteredMedicines,
+    bool filtersActive,
+  ) {
+    final children = <Widget>[];
+    if (doseProvider.error != null) {
+      children.add(
+        SizedBox(
+          height: 190,
+          child: ErrorView(
+            message: 'Could not load today\'s doses.',
+            onRetry: () => unawaited(doseProvider.ensureTodayDoses()),
+          ),
         ),
+      );
+    }
+    if (medicineProvider.isLoading) {
+      children.add(
+        const SizedBox(
+          height: 220,
+          child: LoadingView(message: 'Loading medicines'),
+        ),
+      );
+    } else if (medicineProvider.error != null) {
+      children.add(
+        SizedBox(
+          height: 260,
+          child: ErrorView(
+            message: medicineProvider.friendlyError,
+            onRetry: () => unawaited(medicineProvider.load()),
+          ),
+        ),
+      );
+    } else if (medicineProvider.medicines.isEmpty) {
+      children.add(
+        SizedBox(
+          height: 250,
+          child: EmptyView(
+            icon: Icons.medication_outlined,
+            title: 'No medicines yet',
+            message: 'Add a medicine to start tracking your doses.',
+            actionLabel: 'Add medicine',
+            onAction: _openAddMedicine,
+          ),
+        ),
+      );
+      children.add(
+        Center(
+          child: OutlinedButton(
+            onPressed: _isAddingSamples ? null : _addSampleMedicines,
+            child: _isAddingSamples
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Add 5 sample medicines'),
+          ),
+        ),
+      );
+    } else if (filteredMedicines.isEmpty) {
+      children.add(
+        SizedBox(
+          height: 220,
+          child: EmptyView(
+            icon: Icons.search_off,
+            title: 'No medicines match',
+            message: 'Try a different search or filter.',
+            actionLabel: 'Clear filters',
+            onAction: _clearFilters,
+          ),
+        ),
+      );
+    } else {
+      children.addAll(
+        filteredMedicines.map((medicine) {
+          final doses = doseProvider.dosesForMedicineToday(medicine.id);
+          final cards = doses.isEmpty
+              ? <Widget>[_medicineCard(medicine, doseProvider)]
+              : doses
+                    .map(
+                      (dose) =>
+                          _medicineCard(medicine, doseProvider, dose: dose),
+                    )
+                    .toList();
+          return Column(children: cards);
+        }),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: medicineProvider.load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 16),
+        children: children,
+      ),
+    );
+  }
+
+  Widget _medicineCard(
+    Medicine medicine,
+    DoseProvider doseProvider, {
+    DoseLog? dose,
+  }) {
+    return Dismissible(
+      key: ValueKey(dose?.id ?? medicine.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        color: Theme.of(context).colorScheme.error,
+        child: Icon(Icons.delete, color: Theme.of(context).colorScheme.onError),
+      ),
+      confirmDismiss: (_) async {
+        if (!await _confirmDelete(medicine)) return false;
+        return _deleteMedicine(medicine);
+      },
+      child: MedicineCard(
+        medicineId: medicine.id,
+        photoBase64: medicine.photoBase64,
+        onTap: () async {
+          final deletedMedicine = await Navigator.push<Medicine>(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  MedicineDetailScreen(medicine: medicine, doseLogId: dose?.id),
+            ),
+          );
+          if (deletedMedicine != null && mounted) {
+            _showDeletedSnackBar(deletedMedicine);
+          }
+        },
+        name: medicine.name,
+        dosage: medicine.dosage,
+        frequency: medicine.frequency,
+        time: dose == null
+            ? medicine.time
+            : MaterialLocalizations.of(context)
+                  .formatTimeOfDay(TimeOfDay.fromDateTime(dose.scheduledTime)),
+        foodInstruction: medicine.foodInstruction,
+        remainingStock: medicine.remainingStock,
+        doseLog: dose,
+        onTaken: doseProvider.markTaken,
+        onSkipped: doseProvider.markSkipped,
+        onSnoozed: doseProvider.snooze,
+        onUndo: doseProvider.undo,
       ),
     );
   }

@@ -1,28 +1,78 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-class LoginScreen extends StatelessWidget {
+import '../providers/auth_provider.dart';
+import 'main_navigation.dart';
+import 'registration_screen.dart';
+
+class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _showPassword = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    final success = await context.read<AuthProvider>().login(
+      _emailController.text,
+      _passwordController.text,
+    );
+    if (!mounted || !success) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const MainNavigation()),
+      (route) => false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Login')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         child: Column(
           children: [
-            const SizedBox(height: 20),
-            Image.asset('assets/images/logo.png', width: 100, height: 100),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 88,
+                height: 88,
+              ),
+            ),
             const SizedBox(height: 16),
-            const Text('Welcome Back',
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+            Text(
+              'Welcome back',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
             const SizedBox(height: 6),
-            const Text('Sign in to manage your medicines',
-                style: TextStyle(color: Colors.grey)),
+            Text(
+              'Sign in to manage your medicines',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: 30),
-
-            const TextField(
-              decoration: InputDecoration(
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              decoration: const InputDecoration(
                 labelText: 'Email',
                 hintText: 'example@email.com',
                 prefixIcon: Icon(Icons.email),
@@ -30,57 +80,85 @@ class LoginScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const TextField(
-              obscureText: true,
+            TextField(
+              controller: _passwordController,
+              obscureText: !_showPassword,
+              autofillHints: const [AutofillHints.password],
               decoration: InputDecoration(
                 labelText: 'Password',
                 hintText: 'Enter your password',
-                prefixIcon: Icon(Icons.lock),
-                suffixIcon: Icon(Icons.visibility),
-                border: OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.lock),
+                suffixIcon: IconButton(
+                  onPressed: () =>
+                      setState(() => _showPassword = !_showPassword),
+                  icon: Icon(
+                    _showPassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                ),
+                border: const OutlineInputBorder(),
               ),
+              onSubmitted: (_) => _login(),
             ),
             const SizedBox(height: 8),
-            const Align(
-              alignment: Alignment.centerRight,
-              child: Text('Forgot password?',
-                  style: TextStyle(color: Color(0xFF1F7A8C))),
+            Consumer<AuthProvider>(
+              builder: (context, auth, _) {
+                if (auth.error == null) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    auth.error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 20),
-
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {},
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1F7A8C),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Consumer<AuthProvider>(
+                builder: (context, auth, _) => ElevatedButton(
+                  onPressed: auth.isLoading ? null : _login,
+                  child: auth.isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Login', style: TextStyle(fontSize: 16)),
                 ),
-                child: const Text('Login', style: TextStyle(fontSize: 16)),
               ),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.g_mobiledata, size: 30),
-                label: const Text('Continue with Google'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
+            OutlinedButton.icon(
+              onPressed: null,
+              icon: const Icon(Icons.g_mobiledata, size: 30),
+              label: const Text('Continue with Google'),
             ),
             const SizedBox(height: 20),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text("Don't have an account? "),
-                Text('Register',
-                    style: TextStyle(
-                        color: Color(0xFF1F7A8C),
-                        fontWeight: FontWeight.bold)),
+                Text(
+                  "Don't have an account? ",
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const RegistrationScreen(),
+                      ),
+                    );
+                  },
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  child: const Text('Register'),
+                ),
               ],
             ),
           ],

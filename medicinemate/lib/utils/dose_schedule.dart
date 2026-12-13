@@ -1,0 +1,40 @@
+import '../models/dose_log.dart';
+import '../models/medicine.dart';
+import 'next_dose.dart';
+
+List<DoseLog> generateDailyDoses(Medicine medicine, DateTime date) {
+  final time = parseMedicineTime(medicine.time);
+  if (time == null || medicine.id.isEmpty) return const [];
+
+  final frequency = medicine.frequency.trim().toLowerCase();
+  final count = switch (frequency) {
+    'once daily' || 'custom' => 1,
+    'twice daily' => 2,
+    'three times daily' => 3,
+    _ => 0,
+  };
+  if (count == 0) return const [];
+
+  final day = DateTime(date.year, date.month, date.day);
+  final startMinutes = time.hour * 60 + time.minute;
+  final dateId =
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+  return List.generate(count, (slot) {
+    final minutes = (startMinutes + slot * (24 ~/ count) * 60) % (24 * 60);
+    final scheduledTime = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      minutes ~/ 60,
+      minutes % 60,
+    );
+    return DoseLog(
+      id: '${medicine.id}_${dateId}_$slot',
+      medicineId: medicine.id,
+      scheduledTime: scheduledTime,
+      status: DoseStatus.upcoming,
+    );
+  });
+}

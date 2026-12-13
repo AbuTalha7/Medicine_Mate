@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>MedicineMate uses the camera to add a medicine photo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MedicineMate uses your photo library to add a medicine photo.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
