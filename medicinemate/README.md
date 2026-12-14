@@ -39,13 +39,13 @@ verify enforcement for the production Firebase apps in Firebase Console.
 - Crash reporting and analytics are not integrated. Before release, evaluate
 Firebase Crashlytics for diagnostics; exclude or redact health data and
 credentials, and decide separately whether analytics is appropriate.
-- The interaction checker uses a provider abstraction and deliberately shows
-an unavailable state until a licensed, verified interaction source is
-configured. NLM RxNav is the documented integration candidate because its
-RxNorm normalization API is public, but the interaction endpoint was not
-available from this project environment (HTTP 404). Do not enable
-clinical results until the endpoint, licensing terms, normalization,
-severity mapping, and attribution have been verified.
+- The interaction checker uses FDA openFDA drug-label text as a conservative
+source. It performs public name lookup, shows only label-backed pairwise
+mentions, and marks severity unknown. openFDA labels are not a complete
+interaction database and do not establish that a medicine pair is safe.
+Missing, unavailable, unsupported, and unknown-medicine lookups remain
+explicitly distinguished. This integration has not been externally
+clinically verified.
 - The AI assistant currently uses a local, verified app-support service and
 rejects medication/clinical questions. A secure backend integration must
 implement `AiAssistantService`, authenticate requests server-side, avoid

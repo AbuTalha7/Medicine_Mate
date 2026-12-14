@@ -21,9 +21,7 @@ class _InteractionCheckerScreenState extends State<InteractionCheckerScreen> {
   final Set<String> _selectedMedicineIds = {};
   late final InteractionCheckerProvider _checker =
       widget.checkerProvider ??
-      InteractionCheckerProvider(
-        service: const UnavailableInteractionService(),
-      );
+      InteractionCheckerProvider(service: OpenFdaInteractionService());
 
   @override
   void initState() {

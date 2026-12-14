@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:medicinemate/providers/interaction_checker_provider.dart';
 import 'package:medicinemate/services/interaction_check_service.dart';
 
@@ -100,6 +104,151 @@ void main() {
       expect(provider.result?.sourceName, 'NLM RxNav');
     },
   );
+
+  test(
+    'openFDA returns label-backed positive text with unknown severity',
+    () async {
+      final client = MockClient((request) async {
+        final search = (request.url.queryParameters['search'] ?? '')
+            .toLowerCase();
+        if (search.contains('aspirin')) {
+          return http.Response(
+            jsonEncode({
+              'results': [
+                {
+                  'openfda': {
+                    'generic_name': ['aspirin'],
+                    'brand_name': ['aspirin'],
+                  },
+                  'drug_interactions': [
+                    'Aspirin may interact with warfarin; consult a pharmacist.',
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'openfda': {
+                  'generic_name': ['warfarin'],
+                  'brand_name': ['coumadin'],
+                },
+                'drug_interactions': [],
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final provider = InteractionCheckerProvider(
+        service: OpenFdaInteractionService(
+          client: client,
+          baseUri: Uri.parse('https://example.test'),
+        ),
+      );
+
+      await provider.check(['Aspirin', 'Warfarin']);
+
+      expect(provider.result?.status, InteractionLookupStatus.available);
+      expect(provider.result?.findings, hasLength(1));
+      expect(
+        provider.result?.findings.single.severity,
+        InteractionSeverity.unknown,
+      );
+      expect(provider.result?.sourceName, 'FDA openFDA Drug Labels');
+    },
+  );
+
+  test('openFDA negative result does not claim no interaction', () async {
+    final client = MockClient(
+      (request) async => http.Response(
+        jsonEncode({
+          'results': [
+            {
+              'openfda': {
+                'generic_name': ['vitamin d'],
+              },
+              'drug_interactions': [],
+            },
+          ],
+        }),
+        200,
+      ),
+    );
+    final provider = InteractionCheckerProvider(
+      service: OpenFdaInteractionService(
+        client: client,
+        baseUri: Uri.parse('https://example.test'),
+      ),
+    );
+
+    await provider.check(['Vitamin D', 'Metformin']);
+
+    expect(provider.result?.status, InteractionLookupStatus.available);
+    expect(provider.result?.findings, isEmpty);
+    expect(provider.result?.message, contains('not a guarantee'));
+  });
+
+  test(
+    'openFDA unknown medicine is distinguished from network failure',
+    () async {
+      final unknownClient = MockClient(
+        (request) async => http.Response(
+          jsonEncode({
+            'error': {'code': 'NOT_FOUND', 'message': 'No results'},
+          }),
+          404,
+        ),
+      );
+      final unknownProvider = InteractionCheckerProvider(
+        service: OpenFdaInteractionService(
+          client: unknownClient,
+          baseUri: Uri.parse('https://example.test'),
+        ),
+      );
+      await unknownProvider.check(['Unknown Pill', 'Aspirin']);
+      expect(
+        unknownProvider.result?.status,
+        InteractionLookupStatus.unknownMedicine,
+      );
+
+      final networkClient = MockClient(
+        (request) async => throw http.ClientException('Network unavailable'),
+      );
+      final networkProvider = InteractionCheckerProvider(
+        service: OpenFdaInteractionService(
+          client: networkClient,
+          baseUri: Uri.parse('https://example.test'),
+        ),
+      );
+      await networkProvider.check(['Aspirin', 'Warfarin']);
+      expect(
+        networkProvider.result?.status,
+        InteractionLookupStatus.networkFailure,
+      );
+    },
+  );
+
+  test('openFDA unsupported response is reported safely', () async {
+    final client = MockClient(
+      (request) async => http.Response('Forbidden', 403),
+    );
+    final provider = InteractionCheckerProvider(
+      service: OpenFdaInteractionService(
+        client: client,
+        baseUri: Uri.parse('https://example.test'),
+      ),
+    );
+
+    await provider.check(['Aspirin', 'Warfarin']);
+
+    expect(provider.result?.status, InteractionLookupStatus.unsupported);
+    expect(provider.result?.findings, isEmpty);
+  });
 }
 
 class _FakeInteractionService implements InteractionCheckService {
