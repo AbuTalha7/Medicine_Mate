@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 import '../models/medicine.dart';
+import '../providers/auth_provider.dart';
 import '../services/notification_service.dart';
 import '../services/preferences_service.dart';
 import '../utils/friendly_errors.dart';
@@ -93,8 +95,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       frequency: _frequency!,
       time: _timeController.text.trim(),
       foodInstruction: _foodInstructionController.text.trim(),
-      remainingStock: stock,
-      totalStock: stock,
+      remainingStock: existing?.remainingStock ?? stock,
+      totalStock: existing?.totalStock ?? stock,
       category: existing?.category ?? initial?.category ?? 'Tablet',
       startDate: existing?.startDate ?? initial?.startDate,
       doseTimes: existing?.doseTimes ?? initial?.doseTimes ?? const [],
@@ -136,13 +138,18 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
   Future<void> _requestDoseReminderPermissionIfNeeded() async {
     final service = NotificationService.instance;
     final preferences = PreferencesService();
+    final userId = context.read<AuthProvider>().currentUserId;
+    if (userId == null) return;
     if (!service.isSupported ||
-        !await preferences.loadDoseRemindersEnabled() ||
-        await preferences.loadDoseReminderPermissionExplained()) {
+        !await preferences.loadDoseRemindersEnabled(userId: userId) ||
+        await preferences.loadDoseReminderPermissionExplained(userId: userId)) {
       return;
     }
     if (await service.areNotificationsEnabled()) {
-      await preferences.saveDoseReminderPermissionExplained();
+      if (!mounted || context.read<AuthProvider>().currentUserId != userId) {
+        return;
+      }
+      await preferences.saveDoseReminderPermissionExplained(userId: userId);
       return;
     }
     if (!mounted) return;
@@ -166,7 +173,10 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
         ],
       ),
     );
-    await preferences.saveDoseReminderPermissionExplained();
+    if (!mounted || context.read<AuthProvider>().currentUserId != userId) {
+      return;
+    }
+    await preferences.saveDoseReminderPermissionExplained(userId: userId);
     if (continueToPermission == true) {
       await service.requestPermissions();
     }
@@ -393,11 +403,12 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
                 Expanded(
                   child: _field(
                     controller: _stockController,
-                    label: 'Stock',
+                    label: _isEditing ? 'Current stock' : 'Starting stock',
                     hint: '30',
                     icon: Icons.inventory_2,
                     keyboardType: TextInputType.number,
-                    validator: validateMedicineStock,
+                    readOnly: _isEditing,
+                    validator: _isEditing ? null : validateMedicineStock,
                   ),
                 ),
               ],

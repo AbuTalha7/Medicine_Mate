@@ -3,11 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
 import '../providers/appointment_provider.dart';
-import '../services/notification_service.dart';
 import '../utils/friendly_errors.dart';
 
 class AddAppointmentScreen extends StatefulWidget {
-  const AddAppointmentScreen({super.key});
+  final Appointment? appointment;
+
+  const AddAppointmentScreen({super.key, this.appointment});
 
   @override
   State<AddAppointmentScreen> createState() => _AddAppointmentScreenState();
@@ -24,6 +25,27 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   bool _remind2Hours = true;
   bool _isSaving = false;
 
+  bool get _isEditing => widget.appointment != null;
+
+  bool get _isPastAppointment {
+    final appointment = widget.appointment;
+    return appointment != null && !appointment.dateTime.isAfter(DateTime.now());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final appointment = widget.appointment;
+    if (appointment == null) return;
+    _doctorController.text = appointment.doctorName;
+    _reasonController.text = appointment.reason;
+    _locationController.text = appointment.location;
+    _notesController.text = appointment.notes;
+    _dateTime = appointment.dateTime;
+    _remind24Hours = appointment.remind24Hours;
+    _remind2Hours = appointment.remind2Hours;
+  }
+
   @override
   void dispose() {
     _doctorController.dispose();
@@ -34,12 +56,23 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   }
 
   Future<void> _pickDate() async {
+    if (_isPastAppointment) return;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final currentDate = _dateTime;
     final selected = await showDatePicker(
       context: context,
-      initialDate: _dateTime ?? now,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(now.year + 10),
+      initialDate: currentDate == null || currentDate.isBefore(today)
+          ? today
+          : currentDate,
+      firstDate: today,
+      lastDate: DateTime(
+        (currentDate?.year ?? now.year) > now.year + 10
+            ? currentDate!.year
+            : now.year + 10,
+        12,
+        31,
+      ),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -55,6 +88,7 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   }
 
   Future<void> _pickTime() async {
+    if (_isPastAppointment) return;
     final selected = await showTimePicker(
       context: context,
       initialTime: _dateTime == null
@@ -77,7 +111,12 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   Future<void> _saveAppointment() async {
     if (!_formKey.currentState!.validate()) return;
     final dateTime = _dateTime;
-    if (dateTime == null || !dateTime.isAfter(DateTime.now())) {
+    final existing = widget.appointment;
+    final unchangedPastTime =
+        existing != null &&
+        existing.dateTime.isAtSameMomentAs(dateTime ?? DateTime.now());
+    if (dateTime == null ||
+        (!dateTime.isAfter(DateTime.now()) && !unchangedPastTime)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Choose a future date and time.')),
       );
@@ -86,24 +125,23 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
 
     setState(() => _isSaving = true);
     final appointment = Appointment(
-      id: 'appointment-${DateTime.now().microsecondsSinceEpoch}',
+      id:
+          existing?.id ??
+          'appointment-${DateTime.now().microsecondsSinceEpoch}',
       doctorName: _doctorController.text.trim(),
       reason: _reasonController.text.trim(),
       dateTime: dateTime,
       location: _locationController.text.trim(),
       notes: _notesController.text.trim(),
+      remind24Hours: _remind24Hours,
+      remind2Hours: _remind2Hours,
     );
     try {
-      await context
-          .read<AppointmentProvider>()
-          .add(appointment)
-          .timeout(const Duration(seconds: 15));
-      await NotificationService.instance.scheduleAppointment(
-        appointment,
-        remind24Hours: _remind24Hours,
-        remind2Hours: _remind2Hours,
-      );
-      if (mounted) Navigator.pop(context, true);
+      final provider = context.read<AppointmentProvider>();
+      final result = existing == null
+          ? await provider.add(appointment)
+          : await provider.update(appointment);
+      if (mounted) Navigator.pop(context, result);
     } catch (exception) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -120,7 +158,9 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   Widget build(BuildContext context) {
     final dateTime = _dateTime;
     return Scaffold(
-      appBar: AppBar(title: const Text('Add Appointment')),
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit Appointment' : 'Add Appointment'),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -154,7 +194,7 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
                     : MaterialLocalizations.of(context)
                           .formatMediumDate(dateTime),
               ),
-              onTap: _pickDate,
+              onTap: _isPastAppointment ? null : _pickDate,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -165,7 +205,7 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
                     ? 'Select a time'
                     : TimeOfDay.fromDateTime(dateTime).format(context),
               ),
-              onTap: _pickTime,
+              onTap: _isPastAppointment ? null : _pickTime,
             ),
             const SizedBox(height: 14),
             TextFormField(
@@ -208,7 +248,7 @@ class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.save),
-                label: const Text('Save Appointment'),
+                label: Text(_isEditing ? 'Save Changes' : 'Save Appointment'),
               ),
             ),
           ],

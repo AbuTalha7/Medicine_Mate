@@ -91,6 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 suffixIcon: IconButton(
                   onPressed: () =>
                       setState(() => _showPassword = !_showPassword),
+                  tooltip: _showPassword ? 'Hide password' : 'Show password',
                   icon: Icon(
                     _showPassword ? Icons.visibility_off : Icons.visibility,
                   ),
@@ -105,10 +106,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 if (auth.error == null) return const SizedBox.shrink();
                 return Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    auth.error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      auth.error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
                 );

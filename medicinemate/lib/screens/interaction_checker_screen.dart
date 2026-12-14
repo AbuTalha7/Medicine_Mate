@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../providers/interaction_checker_provider.dart';
+import '../providers/medicine_provider.dart';
+import '../services/interaction_check_service.dart';
 import '../widgets/interaction_result_card.dart';
-import '../widgets/preview_feature_banner.dart';
 import 'ai_assistant_screen.dart';
 
 class InteractionCheckerScreen extends StatefulWidget {
-  const InteractionCheckerScreen({super.key});
+  final InteractionCheckerProvider? checkerProvider;
+
+  const InteractionCheckerScreen({super.key, this.checkerProvider});
 
   @override
   State<InteractionCheckerScreen> createState() =>
@@ -13,19 +18,34 @@ class InteractionCheckerScreen extends StatefulWidget {
 }
 
 class _InteractionCheckerScreenState extends State<InteractionCheckerScreen> {
-  final Set<String> _selectedMedicines = {};
-  bool _showResults = false;
+  final Set<String> _selectedMedicineIds = {};
+  late final InteractionCheckerProvider _checker =
+      widget.checkerProvider ??
+      InteractionCheckerProvider(
+        service: const UnavailableInteractionService(),
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _checker.addListener(_onCheckerChanged);
+  }
+
+  void _onCheckerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _checker.removeListener(_onCheckerChanged);
+    if (widget.checkerProvider == null) _checker.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const medicines = [
-      'Panadol',
-      'Insulin',
-      'Vitamin D',
-      'Metformin',
-      'Aspirin',
-      'Cetirizine',
-    ];
+    final medicineProvider = context.watch<MedicineProvider>();
+    final medicines = medicineProvider.medicines;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Interaction Checker')),
@@ -34,19 +54,13 @@ class _InteractionCheckerScreenState extends State<InteractionCheckerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const PreviewFeatureBanner(sampleData: true),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Text(
-                'Sample data only. Always ask your doctor or pharmacist.',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
             const Card(
               child: ListTile(
                 leading: Icon(Icons.shield_outlined, color: Colors.teal),
                 title: Text('Check medicine interactions'),
-                subtitle: Text('This is general information only.'),
+                subtitle: Text(
+                  'Results are informational and not a substitute for pharmacist or clinician review.',
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -55,56 +69,72 @@ class _InteractionCheckerScreenState extends State<InteractionCheckerScreen> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: medicines
-                  .map(
-                    (medicine) => FilterChip(
-                      label: Text(medicine),
-                      selected: _selectedMedicines.contains(medicine),
-                      onSelected: (selected) {
-                        setState(() {
-                          if (selected) {
-                            _selectedMedicines.add(medicine);
-                          } else {
-                            _selectedMedicines.remove(medicine);
-                          }
-                        });
-                      },
-                    ),
-                  )
-                  .toList(),
-            ),
+            if (medicines.isEmpty)
+              const Text('Add medicines to check interactions.')
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: medicines
+                    .map(
+                      (medicine) => FilterChip(
+                        label: Text(medicine.name),
+                        selected: _selectedMedicineIds.contains(medicine.id),
+                        onSelected: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedMedicineIds.add(medicine.id);
+                            } else {
+                              _selectedMedicineIds.remove(medicine.id);
+                            }
+                          });
+                        },
+                      ),
+                    )
+                    .toList(),
+              ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () => setState(() => _showResults = true),
-                child: const Text('Show sample interactions'),
+                onPressed: _checker.isLoading || _selectedMedicineIds.length < 2
+                    ? null
+                    : () => _checker.check(
+                        medicines
+                            .where(
+                              (medicine) =>
+                                  _selectedMedicineIds.contains(medicine.id),
+                            )
+                            .map((medicine) => medicine.name)
+                            .toList(),
+                      ),
+                child: _checker.isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Check interactions'),
               ),
             ),
-            if (_showResults) ...[
+            if (_checker.error != null) ...[
               const SizedBox(height: 20),
-              const Text(
-                'Results',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Text(
+                _checker.error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              const SizedBox(height: 8),
-              const InteractionResultCard(
-                title: 'Possible interaction',
-                message: 'Cetirizine + Panadol may cause extra drowsiness when taken together. Ask your doctor if unsure.',
-                severity: 'Mild',
-                color: Colors.amber,
-                icon: Icons.lightbulb_outline,
-              ),
-              const InteractionResultCard(
-                title: 'No known interaction',
-                message: 'No known interaction was found for the selected medicines.',
-                severity: 'None',
-                color: Colors.green,
-                icon: Icons.info_outline,
-              ),
+            ],
+            if (_checker.result != null) ...[
+              const SizedBox(height: 20),
+              _resultContent(_checker.result!),
+              if (_checker.result!.sourceName != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Source: ${_checker.result!.sourceName} '
+                    '${_checker.result!.sourceUrl ?? ''}',
+                  ),
+                ),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
@@ -144,6 +174,57 @@ class _InteractionCheckerScreenState extends State<InteractionCheckerScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _resultContent(InteractionCheckResult result) {
+    if (result.status == InteractionLookupStatus.available &&
+        result.findings.isEmpty) {
+      return const InteractionResultCard(
+        title: 'No interaction records returned',
+        message: 'The source returned no interaction records. This is not a guarantee that no interaction exists.',
+        severity: 'Unknown',
+        color: Colors.grey,
+        icon: Icons.info_outline,
+      );
+    }
+    if (result.status != InteractionLookupStatus.available) {
+      return InteractionResultCard(
+        title: switch (result.status) {
+          InteractionLookupStatus.unavailable => 'Lookup unavailable',
+          InteractionLookupStatus.unknownMedicine => 'Medicine not recognized',
+          InteractionLookupStatus.networkFailure => 'Lookup failed',
+          InteractionLookupStatus.unsupported => 'Unsupported lookup',
+          InteractionLookupStatus.available => 'Lookup result',
+        },
+        message: result.message,
+        severity: 'Unknown',
+        color: Colors.amber,
+        icon: Icons.info_outline,
+      );
+    }
+    return Column(
+      children: result.findings
+          .map(
+            (finding) => InteractionResultCard(
+              title: finding.medicines.join(' + '),
+              message: finding.description,
+              severity: switch (finding.severity) {
+                InteractionSeverity.severe => 'Severe',
+                InteractionSeverity.moderate => 'Moderate',
+                InteractionSeverity.minor => 'Minor',
+                InteractionSeverity.unknown => 'Unknown',
+              },
+              color: switch (finding.severity) {
+                InteractionSeverity.severe => Colors.red,
+                InteractionSeverity.moderate => Colors.orange,
+                InteractionSeverity.minor => Colors.amber,
+                InteractionSeverity.unknown => Colors.grey,
+              },
+              icon: Icons.warning_amber_outlined,
+            ),
+          )
+          .toList(),
     );
   }
 }

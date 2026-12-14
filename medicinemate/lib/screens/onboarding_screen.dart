@@ -105,11 +105,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return;
       }
     } catch (exception) {
+      debugPrint(
+        'Saving onboarding progress failed (${exception.runtimeType}).',
+      );
       if (!mounted) return;
       setState(() => _isNavigating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not save onboarding progress: $exception'),
+        const SnackBar(
+          content: Text('Could not save onboarding progress. Try again.'),
         ),
       );
       return;

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../models/user_profile.dart';
 import '../services/notification_service.dart';
+import '../services/preferences_service.dart';
+import '../utils/medicine_photo_utils.dart';
 import '../utils/profile_validators.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -22,6 +24,8 @@ class AuthProvider extends ChangeNotifier {
   String? error;
   String? profileError;
   String? profileUpdateError;
+  String? accountDeletionError;
+  String? _lastHandledUserId;
 
   AuthProvider({FirebaseAuth? auth, FirebaseFirestore? firestore})
     : _auth = auth ?? FirebaseAuth.instance,
@@ -29,7 +33,7 @@ class AuthProvider extends ChangeNotifier {
     _authSubscription = _auth.userChanges().listen(
       _handleAuthStateChanged,
       onError: (Object exception) {
-        error = exception.toString();
+        error = 'Authentication state could not be refreshed.';
         notifyListeners();
       },
     );
@@ -63,17 +67,15 @@ class AuthProvider extends ChangeNotifier {
       if (user == null) {
         throw StateError('Firebase sign-in completed without a user.');
       }
+      NotificationService.instance.setAuthenticatedUser(user.uid);
       isLoggedIn = true;
       if (!await ensureProfile(user)) {
         final profileFailure =
             profileError ?? 'Unable to load your account profile.';
         try {
           await _auth.signOut();
-        } catch (exception, stackTrace) {
-          debugPrint(
-            'Sign out after profile failure did not complete: $exception',
-          );
-          debugPrintStack(stackTrace: stackTrace);
+        } catch (_) {
+          debugPrint('Sign out after profile failure did not complete.');
         }
         isLoggedIn = _auth.currentUser != null;
         currentUser = null;
@@ -87,7 +89,11 @@ class AuthProvider extends ChangeNotifier {
       error = _messageForAuthError(exception);
       return false;
     } on FirebaseException catch (exception) {
-      error = exception.message ?? exception.toString();
+      error = switch (exception.code) {
+        'permission-denied' => 'Could not access your account profile.',
+        'unavailable' => 'Check your internet connection and try again.',
+        _ => 'Could not sign in. Please try again.',
+      };
       return false;
     } finally {
       isLoading = false;
@@ -125,6 +131,7 @@ class AuthProvider extends ChangeNotifier {
       if (user == null) {
         throw StateError('Firebase account creation completed without a user.');
       }
+      NotificationService.instance.setAuthenticatedUser(user.uid);
 
       final profile = UserProfile(
         name: name.trim(),
@@ -133,47 +140,34 @@ class AuthProvider extends ChangeNotifier {
       );
       try {
         await user.updateDisplayName(profile.name);
-        await _firestore.collection('users').doc(user.uid).set({
-          ...profile.toJson(),
-          'acceptedTermsAt': FieldValue.serverTimestamp(),
-        });
-      } catch (exception, stackTrace) {
+        await _firestore
+            .collection('users')
+            .doc(user.uid)
+            .set(profile.toJson());
+      } catch (_) {
         var accountRemoved = false;
         try {
           await user.delete();
           accountRemoved = true;
-        } catch (deleteException, deleteStackTrace) {
-          debugPrint(
-            'Could not remove newly created account ${user.uid}: '
-            '$deleteException',
-          );
-          debugPrintStack(stackTrace: deleteStackTrace);
+        } catch (_) {
+          debugPrint('Could not remove a partially created account.');
           try {
             await _auth.signOut();
-          } catch (signOutException, signOutStackTrace) {
-            debugPrint(
-              'Could not sign out after registration failure: '
-              '$signOutException',
-            );
-            debugPrintStack(stackTrace: signOutStackTrace);
+          } catch (_) {
+            debugPrint('Could not sign out after registration failure.');
           }
         }
 
         isLoggedIn = _auth.currentUser != null;
         profileLoaded = false;
         currentUser = null;
-        profileError = exception.toString();
+        profileError = 'Could not save your account profile.';
         error = accountRemoved
             ? 'Could not save your profile. The new account was removed; '
-                  'please try registering again. Details: $exception'
+                  'please try registering again.'
             : 'Could not save your profile, and account cleanup failed. '
-                  'Please contact support before trying again. '
-                  'Details: $exception';
-        debugPrint(
-          'Saving profile failed for newly registered user ${user.uid}: '
-          '$exception',
-        );
-        debugPrintStack(stackTrace: stackTrace);
+                  'Please contact support before trying again.';
+        debugPrint('Saving a new account profile failed.');
         return false;
       }
 
@@ -187,11 +181,16 @@ class AuthProvider extends ChangeNotifier {
       return false;
     } on FirebaseException catch (exception) {
       profileLoaded = false;
-      profileError = exception.message ?? exception.toString();
+      profileError = switch (exception.code) {
+        'permission-denied' =>
+          'You do not have permission to load this profile.',
+        'unavailable' => 'Check your internet connection and try again.',
+        _ => 'Could not load your account profile.',
+      };
       error = profileError;
       return false;
-    } catch (exception) {
-      error = 'Registration failed. Please try again. Details: $exception';
+    } catch (_) {
+      error = 'Registration failed. Please try again.';
       return false;
     } finally {
       _registrationInProgress = false;
@@ -201,22 +200,102 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await NotificationService.instance.cancelAll();
-    await _auth.signOut();
-    isLoggedIn = false;
-    profileLoaded = false;
-    currentUser = null;
-    error = null;
-    profileError = null;
+    final notifications = NotificationService.instance;
+    final userId = _auth.currentUser?.uid;
+    if (userId != null) notifications.discardPendingActionsForUser(userId);
+    try {
+      await _auth.signOut();
+      isLoggedIn = false;
+      profileLoaded = false;
+      currentUser = null;
+      error = null;
+      profileError = null;
+      accountDeletionError = null;
+      notifyListeners();
+    } catch (_) {
+      notifications.setAuthenticatedUser(_auth.currentUser?.uid);
+      rethrow;
+    }
+  }
+
+  Future<bool> deleteAccount({
+    required String password,
+    required Future<void> Function() deleteAccountData,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null || email.isEmpty) {
+      accountDeletionError =
+          'Sign in with an email and password before deleting your account.';
+      notifyListeners();
+      return false;
+    }
+
+    isLoading = true;
+    accountDeletionError = null;
     notifyListeners();
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+      final notifications = NotificationService.instance;
+      notifications.discardPendingActionsForUser(user.uid);
+      notifications.setAuthenticatedUser(null);
+      await deleteAccountData();
+      notifications.discardPendingActionsForUser(user.uid);
+      await user.delete();
+      try {
+        await PreferencesService().clearAccountPreferences(user.uid);
+      } catch (exception) {
+        debugPrint(
+          'Deleted account local preference cleanup failed '
+          '(${exception.runtimeType}).',
+        );
+        accountDeletionError = 'Your account was deleted, but some local preferences could not be cleared.';
+      }
+      isLoggedIn = false;
+      profileLoaded = false;
+      currentUser = null;
+      error = null;
+      profileError = null;
+      return true;
+    } on FirebaseAuthException catch (exception) {
+      accountDeletionError = switch (exception.code) {
+        'wrong-password' ||
+        'invalid-credential' => 'The password is incorrect. Please try again.',
+        'requires-recent-login' =>
+          'Sign in again before deleting your account.',
+        'network-request-failed' =>
+          'Check your internet connection and try again.',
+        _ => 'Could not verify your account. Please try again.',
+      };
+      return false;
+    } catch (_) {
+      accountDeletionError =
+          'Account cleanup did not finish. Some data may already be removed; '
+          'please retry or contact support.';
+      debugPrint('Account deletion workflow failed.');
+      return false;
+    } finally {
+      NotificationService.instance.setAuthenticatedUser(_auth.currentUser?.uid);
+      isLoading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> _handleAuthStateChanged(User? user) async {
+    final userId = user?.uid;
+    if (_lastHandledUserId != userId) {
+      clearDecodedPhotoCache();
+      _lastHandledUserId = userId;
+    }
+    NotificationService.instance.setAuthenticatedUser(user?.uid);
     if (user == null) {
       isLoggedIn = false;
       profileLoaded = false;
       currentUser = null;
       profileError = null;
+      accountDeletionError = null;
       notifyListeners();
       return;
     }
@@ -265,14 +344,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       await user.updateDisplayName(normalizedName);
-      await _firestore.collection('users').doc(user.uid).set(
-        {
-          'name': normalizedName,
-          'phone': normalizedPhone,
-          'email': user.email ?? currentUser?.email ?? '',
-        },
-        SetOptions(merge: true),
-      );
+      await _firestore.collection('users').doc(user.uid).set({
+        'name': normalizedName,
+        'phone': normalizedPhone,
+        'email': user.email ?? currentUser?.email ?? '',
+      }, SetOptions(merge: true));
       currentUser = UserProfile(
         name: normalizedName,
         email: user.email ?? currentUser?.email ?? '',
@@ -286,16 +362,17 @@ class AuthProvider extends ChangeNotifier {
       return false;
     } on FirebaseException catch (exception) {
       profileUpdateError = switch (exception.code) {
-        'permission-denied' => 'You do not have permission to update this profile.',
+        'permission-denied' =>
+          'You do not have permission to update this profile.',
         'unavailable' || 'network-request-failed' =>
           'Check your internet connection and try again.',
         _ => 'Could not update your profile. Please try again.',
       };
-      debugPrint('Saving Firebase profile failed: ${exception.message}');
+      debugPrint('Saving Firebase profile failed.');
       return false;
-    } catch (exception) {
+    } catch (_) {
       profileUpdateError = 'Could not update your profile. Please try again.';
-      debugPrint('Updating profile failed: $exception');
+      debugPrint('Updating profile failed.');
       return false;
     } finally {
       isUpdatingProfile = false;
@@ -317,9 +394,9 @@ class AuthProvider extends ChangeNotifier {
     } on FirebaseAuthException catch (exception) {
       profileUpdateError = _messageForAuthError(exception);
       return false;
-    } catch (exception) {
+    } catch (_) {
       profileUpdateError = 'Could not send the reset email. Please try again.';
-      debugPrint('Sending password reset email failed: $exception');
+      debugPrint('Sending password reset email failed.');
       return false;
     }
   }
@@ -347,17 +424,12 @@ class AuthProvider extends ChangeNotifier {
       profileLoaded = true;
       error = null;
       return true;
-    } catch (exception, stackTrace) {
+    } catch (_) {
       currentUser = null;
       profileLoaded = false;
-      profileError = exception is FirebaseException
-          ? exception.message ?? exception.toString()
-          : exception.toString();
+      profileError = 'Could not load your account profile.';
       error = profileError;
-      debugPrint(
-        'Loading Firebase profile failed for user ${user.uid}: $exception',
-      );
-      debugPrintStack(stackTrace: stackTrace);
+      debugPrint('Loading Firebase profile failed.');
       return false;
     } finally {
       notifyListeners();
@@ -374,7 +446,7 @@ class AuthProvider extends ChangeNotifier {
       'weak-password' => 'Choose a stronger password.',
       'network-request-failed' =>
         'Check your internet connection and try again.',
-      _ => exception.message ?? 'Authentication failed. Please try again.',
+      _ => 'Authentication failed. Please try again.',
     };
   }
 

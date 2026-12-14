@@ -7,6 +7,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 import '../firebase_options.dart';
+import '../utils/fcm_notification_route.dart';
 import 'notification_service.dart';
 
 @pragma('vm:entry-point')
@@ -24,6 +25,10 @@ class FirebaseMessagingService {
   StreamSubscription<String>? _registrationSubscription;
   StreamSubscription<String>? _unregistrationSubscription;
   bool _isRegistered = false;
+  FcmNotificationRoute? _pendingRoute;
+  Future<void> Function(FcmNotificationRoute)? _routeHandler;
+  final FcmNotificationRouteDeduplicator _deduplicator =
+      FcmNotificationRouteDeduplicator();
 
   bool get isRegistered => _isRegistered;
 
@@ -34,15 +39,17 @@ class FirebaseMessagingService {
     _messageSubscription = FirebaseMessaging.onMessage.listen(
       NotificationService.instance.showRemoteMessage,
       onError: (Object error) {
-        debugPrint('Foreground Firebase message handling failed: $error');
+        debugPrint(
+          'Foreground Firebase message handling failed: ${error.runtimeType}',
+        );
       },
     );
     _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
-      (message) {
-        debugPrint('Firebase notification opened: ${message.messageId}');
-      },
+      (message) => unawaited(_handleOpenedMessage(message)),
       onError: (Object error) {
-        debugPrint('Firebase notification open handling failed: $error');
+        debugPrint(
+          'Firebase notification open handling failed: ${error.runtimeType}',
+        );
       },
     );
     _registrationSubscription = FirebaseMessaging.instance.onRegistered.listen(
@@ -51,16 +58,24 @@ class FirebaseMessagingService {
         unawaited(_saveRegistration(installationId));
       },
       onError: (Object error) {
-        debugPrint('Firebase Messaging registration failed: $error');
+        debugPrint(
+          'Firebase Messaging registration failed: ${error.runtimeType}',
+        );
       },
     );
     _unregistrationSubscription = FirebaseMessaging.instance.onUnregistered
         .listen(
           (_) => _isRegistered = false,
           onError: (Object error) {
-            debugPrint('Firebase Messaging unregistration failed: $error');
+            debugPrint(
+              'Firebase Messaging unregistration failed: ${error.runtimeType}',
+            );
           },
         );
+    final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+    if (initialMessage != null) {
+      await _handleOpenedMessage(initialMessage);
+    }
   }
 
   Future<String?> requestPermissionAndRegister({String? vapidKey}) async {
@@ -109,7 +124,9 @@ class FirebaseMessagingService {
     try {
       await _saveInstallationId(installationId);
     } on FirebaseException catch (error) {
-      debugPrint('Saving Firebase Messaging registration failed: $error');
+      debugPrint(
+        'Saving Firebase Messaging registration failed: ${error.runtimeType}',
+      );
     }
   }
 
@@ -136,6 +153,29 @@ class FirebaseMessagingService {
     }
   }
 
+  void setRouteHandler(Future<void> Function(FcmNotificationRoute)? handler) {
+    _routeHandler = handler;
+    final pending = _pendingRoute;
+    if (handler != null && pending != null) {
+      _pendingRoute = null;
+      unawaited(handler(pending));
+    }
+  }
+
+  Future<void> _handleOpenedMessage(RemoteMessage message) async {
+    final route = parseFcmNotificationRoute(
+      message.data,
+      currentUid: FirebaseAuth.instance.currentUser?.uid,
+    );
+    if (route == null || !_deduplicator.shouldHandle(route)) return;
+    final handler = _routeHandler;
+    if (handler == null) {
+      _pendingRoute = route;
+      return;
+    }
+    await handler(route);
+  }
+
   bool get _isSupported {
     if (kIsWeb) return true;
     return switch (defaultTargetPlatform) {
@@ -156,5 +196,8 @@ class FirebaseMessagingService {
     _registrationSubscription = null;
     _unregistrationSubscription = null;
     _isRegistered = false;
+    _pendingRoute = null;
+    _routeHandler = null;
+    _deduplicator.clear();
   }
 }

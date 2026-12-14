@@ -55,10 +55,11 @@ class _AuthGateState extends State<AuthGate> {
     try {
       await auth.logout();
     } catch (exception) {
+      debugPrint('Logout failed (${exception.runtimeType}).');
       if (!mounted) return;
       setState(() {
         _loggingOut = false;
-        _logoutError = 'Could not log out: $exception';
+        _logoutError = 'Could not log out. Please try again.';
       });
       return;
     }

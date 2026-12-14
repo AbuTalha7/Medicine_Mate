@@ -88,9 +88,7 @@ class _MedicineDetailScreenState extends State<MedicineDetailScreen> {
 
     try {
       final medicineProvider = context.read<MedicineProvider>();
-      final doseProvider = context.read<DoseProvider>();
       await medicineProvider.deleteMedicine(_medicine.id);
-      await doseProvider.load();
       if (!mounted) return;
       Navigator.pop(context, _medicine);
     } catch (_) {

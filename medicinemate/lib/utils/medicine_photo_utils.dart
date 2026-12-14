@@ -5,6 +5,8 @@ const maxPhotoBase64Length = 300000;
 
 final Map<String, Uint8List> _decodedPhotoCache = {};
 
+void clearDecodedPhotoCache() => _decodedPhotoCache.clear();
+
 bool isPhotoBase64WithinLimit(String encoded) =>
     encoded.length <= maxPhotoBase64Length;
 

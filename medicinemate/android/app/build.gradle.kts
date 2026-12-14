@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -5,6 +7,25 @@ plugins {
     // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val releaseSigningPropertiesFile = rootProject.file("key.properties")
+val releaseSigningProperties = Properties()
+if (releaseSigningPropertiesFile.exists()) {
+    releaseSigningPropertiesFile.inputStream().use(releaseSigningProperties::load)
+}
+val releaseSigningValues = listOf(
+    releaseSigningProperties.getProperty("storeFile"),
+    releaseSigningProperties.getProperty("storePassword"),
+    releaseSigningProperties.getProperty("keyAlias"),
+    releaseSigningProperties.getProperty("keyPassword"),
+)
+val hasAnyReleaseSigningValue = releaseSigningValues.any { !it.isNullOrBlank() }
+val releaseSigningConfigured = releaseSigningValues.all { !it.isNullOrBlank() }
+if (hasAnyReleaseSigningValue && !releaseSigningConfigured) {
+    throw GradleException(
+        "android/key.properties must define storeFile, storePassword, keyAlias, and keyPassword.",
+    )
 }
 
 android {
@@ -33,13 +54,34 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                keyAlias = requireNotNull(
+                    releaseSigningProperties.getProperty("keyAlias"),
+                )
+                keyPassword = requireNotNull(
+                    releaseSigningProperties.getProperty("keyPassword"),
+                )
+                storeFile = file(
+                    requireNotNull(
+                        releaseSigningProperties.getProperty("storeFile"),
+                    ),
+                )
+                storePassword = requireNotNull(
+                    releaseSigningProperties.getProperty("storePassword"),
+                )
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Keep shrinking disabled for the demo to avoid R8 issues with Firebase and notifications.
-            isMinifyEnabled = false
-            isShrinkResources = false
-            // A real keystore is required before publishing this app to the Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,14 +9,18 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/appointment_provider.dart';
+import '../providers/auth_provider.dart';
 import '../providers/dose_provider.dart';
 import '../providers/medicine_provider.dart';
+import '../providers/prescription_provider.dart';
 import '../repositories/medicine_repository.dart';
 import '../services/firebase_messaging_service.dart';
 import '../services/notification_service.dart';
+import '../services/prescription_storage_service.dart';
 import '../services/preferences_service.dart';
 import '../theme/theme_controller.dart';
 import '../utils/demo_data.dart';
+import '../services/photo_service.dart';
 import '../utils/emergency_number.dart';
 import 'onboarding_screen.dart';
 
@@ -34,8 +39,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _pushNotifications = false;
   bool _doseRemindersLoading = true;
   bool _demoOperationInProgress = false;
+  bool _accountDeletionInProgress = false;
   bool _emergencySettingsLoading = true;
   bool _savingEmergencySettings = false;
+  bool _preferencesInitialized = false;
+  String? _preferenceUserId;
+  int _settingsLoadGeneration = 0;
+  int _emergencyLoadGeneration = 0;
   final _emergencySettingsFormKey = GlobalKey<FormState>();
   final _emergencyNumberController = TextEditingController();
   final _emergencyContactController = TextEditingController();
@@ -50,16 +60,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _pushNotifications = FirebaseMessagingService.instance.isRegistered;
-    _loadDoseReminderPreference();
-    _loadEmergencySettings();
   }
 
-  Future<void> _loadEmergencySettings() async {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final userId = context.watch<AuthProvider>().currentUserId;
+    if (_preferencesInitialized && _preferenceUserId == userId) return;
+    _preferencesInitialized = true;
+    _preferenceUserId = userId;
+    _doseRemindersLoading = true;
+    _emergencySettingsLoading = true;
+    _doseReminders = PreferencesService.defaultDoseRemindersEnabled;
+    _refillAlerts = PreferencesService.defaultRefillAlertsEnabled;
+    _appointmentReminders =
+        PreferencesService.defaultAppointmentRemindersEnabled;
+    _emergencyNumberController.text = PreferencesService.defaultEmergencyNumber;
+    _emergencyContactController.clear();
+    unawaited(_loadDoseReminderPreference(userId));
+    unawaited(_loadEmergencySettings(userId));
+  }
+
+  Future<void> _loadEmergencySettings(String? userId) async {
+    final generation = ++_emergencyLoadGeneration;
     final values = await Future.wait([
       _preferences.loadEmergencyNumber(),
-      _preferences.loadEmergencyContactNumber(),
+      _preferences.loadEmergencyContactNumber(userId: userId),
     ]);
-    if (!mounted) return;
+    if (!mounted ||
+        generation != _emergencyLoadGeneration ||
+        _preferenceUserId != userId) {
+      return;
+    }
     _emergencyNumberController.text = values[0];
     _emergencyContactController.text = values[1];
     setState(() => _emergencySettingsLoading = false);
@@ -70,20 +102,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
         !(_emergencySettingsFormKey.currentState?.validate() ?? false)) {
       return;
     }
+    final userId = context.read<AuthProvider>().currentUserId;
+    if (userId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to save emergency contacts.')),
+      );
+      return;
+    }
     setState(() => _savingEmergencySettings = true);
     try {
       await Future.wait([
         _preferences.saveEmergencyNumber(_emergencyNumberController.text),
         _preferences.saveEmergencyContactNumber(
           _emergencyContactController.text,
+          userId: userId,
         ),
       ]);
       if (!mounted) return;
+      if (context.read<AuthProvider>().currentUserId != userId) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Emergency contact settings saved.')),
       );
     } catch (error, stackTrace) {
-      debugPrint('Saving emergency contact settings failed: $error');
+      debugPrint(
+        'Saving emergency contact settings failed: ${error.runtimeType}',
+      );
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -96,12 +139,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _loadDoseReminderPreference() async {
-    final enabled = await _preferences.loadDoseRemindersEnabled();
-    final refillAlerts = await _preferences.loadRefillAlertsEnabled();
+  Future<void> _loadDoseReminderPreference(String? userId) async {
+    final generation = ++_settingsLoadGeneration;
+    final enabled = await _preferences.loadDoseRemindersEnabled(userId: userId);
+    final refillAlerts = await _preferences.loadRefillAlertsEnabled(
+      userId: userId,
+    );
     final appointmentReminders = await _preferences
-        .loadAppointmentRemindersEnabled();
-    if (!mounted) return;
+        .loadAppointmentRemindersEnabled(userId: userId);
+    if (!mounted ||
+        generation != _settingsLoadGeneration ||
+        _preferenceUserId != userId) {
+      return;
+    }
     setState(() {
       _doseReminders = enabled;
       _refillAlerts = refillAlerts;
@@ -111,32 +161,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _setDoseReminders(bool enabled) async {
-    await _preferences.saveDoseRemindersEnabled(enabled);
-    if (!mounted) return;
-    setState(() => _doseReminders = enabled);
-    final service = NotificationService.instance;
-    await service.syncDoseReminders(
-      context.read<MedicineProvider>().medicines,
-      enabled: enabled,
-    );
-    if (enabled &&
-        service.isSupported &&
-        !await service.areNotificationsEnabled() &&
-        mounted) {
+    final userId = context.read<AuthProvider>().currentUserId;
+    if (userId == null) return;
+    try {
+      await _preferences.saveDoseRemindersEnabled(enabled, userId: userId);
+      if (!mounted || context.read<AuthProvider>().currentUserId != userId) {
+        return;
+      }
+      setState(() => _doseReminders = enabled);
+      final service = NotificationService.instance;
+      await service.syncDoseReminders(
+        context.read<MedicineProvider>().medicines,
+        enabled: enabled,
+        userId: userId,
+      );
+      if (enabled &&
+          service.isSupported &&
+          !await service.areNotificationsEnabled() &&
+          mounted &&
+          context.read<AuthProvider>().currentUserId == userId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Turn on notifications to receive dose reminders.'),
+          ),
+        );
+      }
+    } catch (error) {
+      debugPrint(
+        'Could not update dose reminder setting: ${error.runtimeType}',
+      );
+      if (!mounted || context.read<AuthProvider>().currentUserId != userId) {
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Turn on notifications to receive dose reminders.'),
-        ),
+        const SnackBar(content: Text('Could not save dose reminder setting.')),
       );
     }
   }
 
   Future<void> _setRefillAlerts(bool enabled) async {
     try {
-      await _preferences.saveRefillAlertsEnabled(enabled);
-      if (mounted) setState(() => _refillAlerts = enabled);
+      final userId = context.read<AuthProvider>().currentUserId;
+      if (userId == null) return;
+      await _preferences.saveRefillAlertsEnabled(enabled, userId: userId);
+      if (mounted && context.read<AuthProvider>().currentUserId == userId) {
+        setState(() => _refillAlerts = enabled);
+      }
     } catch (error) {
-      debugPrint('Could not save refill alert setting: $error');
+      debugPrint('Could not save refill alert setting: ${error.runtimeType}');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not save refill alert setting.')),
@@ -146,10 +218,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _setAppointmentReminders(bool enabled) async {
     try {
-      await _preferences.saveAppointmentRemindersEnabled(enabled);
-      if (mounted) setState(() => _appointmentReminders = enabled);
+      final userId = context.read<AuthProvider>().currentUserId;
+      if (userId == null) return;
+      await _preferences.saveAppointmentRemindersEnabled(
+        enabled,
+        userId: userId,
+      );
+      if (!mounted) return;
+      if (context.read<AuthProvider>().currentUserId != userId) return;
+      setState(() => _appointmentReminders = enabled);
+      final appointmentProvider = context.read<AppointmentProvider>();
+      final result = await appointmentProvider.reconcileReminders(
+        enabled: enabled,
+      );
+      if (!mounted || !enabled) return;
+      final message = switch (result) {
+        AppointmentReminderSyncResult.synchronized ||
+        AppointmentReminderSyncResult.disabled => null,
+        AppointmentReminderSyncResult.permissionDenied =>
+          'Appointment reminders are enabled, but notifications are blocked.',
+        AppointmentReminderSyncResult.unsupported =>
+          'Appointment reminders are not supported on this device.',
+        AppointmentReminderSyncResult.accountChanged =>
+          'Appointment reminders were not updated because the account changed.',
+        AppointmentReminderSyncResult.failed =>
+          'Appointment reminders could not be updated. Try again.',
+      };
+      if (message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action:
+                result == AppointmentReminderSyncResult.failed ||
+                    result == AppointmentReminderSyncResult.permissionDenied
+                ? SnackBarAction(
+                    label: 'RETRY',
+                    onPressed: () async {
+                      final retryResult = await appointmentProvider
+                          .retryReminderSync();
+                      if (!mounted) return;
+                      if (retryResult ==
+                              AppointmentReminderSyncResult.synchronized ||
+                          retryResult ==
+                              AppointmentReminderSyncResult.disabled) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Appointment reminders updated.'),
+                          ),
+                        );
+                      }
+                    },
+                  )
+                : null,
+          ),
+        );
+      }
     } catch (error) {
-      debugPrint('Could not save appointment reminder setting: $error');
+      debugPrint(
+        'Could not save appointment reminder setting: ${error.runtimeType}',
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -197,9 +324,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       pending = await NotificationService.instance.pendingNotifications();
     } catch (error) {
+      debugPrint('Loading scheduled reminders failed (${error.runtimeType}).');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load scheduled reminders: $error')),
+        const SnackBar(content: Text('Could not load scheduled reminders.')),
       );
       return;
     }
@@ -374,6 +502,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final medicineProvider = context.read<MedicineProvider>();
     final doseProvider = context.read<DoseProvider>();
     final appointmentProvider = context.read<AppointmentProvider>();
+    final userId = context.read<AuthProvider>().currentUserId;
     final confirmed = await _confirmAction(
       title: 'Load demo data?',
       message: 'Add six sample medicines, 14 days of dose history, two appointments and three refill records to this account. Existing records will remain.',
@@ -381,29 +510,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (!confirmed || !mounted) return;
 
+    final prescriptionProvider = context.read<PrescriptionProvider>();
     setState(() => _demoOperationInProgress = true);
     try {
       final image = await rootBundle.load('assets/images/medicine.png');
       final photoBase64 = base64Encode(
         image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
       );
-      final bundle = generateDemoData(photoBase64: photoBase64);
+      if (!PhotoService.isPrescriptionImageWithinLimit(photoBase64)) {
+        throw StateError('The bundled demo image is too large.');
+      }
+      final thumbnailBase64 = await PhotoService.createPrescriptionThumbnail(
+        photoBase64,
+      );
+      final bundle = generateDemoData(
+        photoBase64: photoBase64,
+        prescriptionThumbnailBase64: thumbnailBase64,
+      );
       final repository = medicineProvider.repository;
       await repository.saveDemoData(
         medicines: bundle.medicines,
         doseLogs: bundle.doseLogs,
         appointments: bundle.appointments,
         refills: bundle.refills,
+        prescriptions: bundle.prescriptions,
+        prescriptionImages: bundle.prescriptionImages,
       );
       await Future.wait([
         medicineProvider.load(),
         doseProvider.load(),
         appointmentProvider.load(),
+        prescriptionProvider.load(),
       ]);
-      await NotificationService.instance.syncDoseReminders(
-        medicineProvider.medicines,
-        enabled: await _preferences.loadDoseRemindersEnabled(),
-      );
+      if (userId != null) {
+        await NotificationService.instance.syncDoseReminders(
+          medicineProvider.medicines,
+          enabled: await _preferences.loadDoseRemindersEnabled(userId: userId),
+          userId: userId,
+        );
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Demo data loaded for this account.')),
@@ -411,7 +556,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load demo data: $error')),
+        const SnackBar(content: Text('Could not load demo data. Try again.')),
       );
     } finally {
       if (mounted) setState(() => _demoOperationInProgress = false);
@@ -423,35 +568,156 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final medicineProvider = context.read<MedicineProvider>();
     final doseProvider = context.read<DoseProvider>();
     final appointmentProvider = context.read<AppointmentProvider>();
+    final userId = context.read<AuthProvider>().currentUserId;
+    final activeAppointments = appointmentProvider.appointments;
     final confirmed = await _confirmAction(
-      title: 'Delete all your data?',
-      message: 'This permanently deletes all medicines, dose logs, appointments and refill records from the current account, and cancels scheduled reminders. This cannot be undone.',
-      confirmLabel: 'DELETE EVERYTHING',
+      title: 'Clear health data?',
+      message: 'This permanently deletes medicines, dose logs, appointments, refills, prescriptions and prescription photos. Your sign-in account and profile will remain.',
+      confirmLabel: 'CLEAR HEALTH DATA',
       destructive: true,
     );
     if (!confirmed || !mounted) return;
 
+    final prescriptionProvider = context.read<PrescriptionProvider>();
     setState(() => _demoOperationInProgress = true);
     try {
       final MedicineRepository repository = medicineProvider.repository;
+      await PrescriptionStorageService().deleteAllForCurrentUser();
       await repository.clearAllUserData();
-      await NotificationService.instance.cancelAll();
+      if (userId != null) {
+        final notifications = NotificationService.instance;
+        await notifications.cancelUserReminders(userId);
+        for (final appointment in activeAppointments) {
+          await notifications.cancelAppointmentRemindersForUser(
+            appointment,
+            userId: userId,
+            includeLegacy: true,
+          );
+        }
+      }
       await Future.wait([
         medicineProvider.load(),
         doseProvider.load(),
         appointmentProvider.load(),
+        prescriptionProvider.load(),
       ]);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('All data for this account was cleared.')),
+        const SnackBar(content: Text('Health data cleared; account retained.')),
       );
     } catch (error) {
+      debugPrint('Clearing health data failed (${error.runtimeType}).');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not clear account data: $error')),
+        const SnackBar(
+          content: Text('Could not clear health data. Try again.'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _demoOperationInProgress = false);
+    }
+  }
+
+  Future<String?> _confirmAccountDeletion() async {
+    final passwordController = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Delete your account?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This permanently deletes your account, profile, health data, '
+                'prescription files and registered devices. This cannot be undone.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: passwordController,
+                autofocus: true,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm your password',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, passwordController.text),
+              child: const Text('Delete account'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      passwordController.dispose();
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    if (_accountDeletionInProgress || _demoOperationInProgress) return;
+    final password = await _confirmAccountDeletion();
+    if (password == null || !mounted) return;
+
+    setState(() => _accountDeletionInProgress = true);
+    try {
+      final auth = context.read<AuthProvider>();
+      final repository = context.read<MedicineProvider>().repository;
+      final activeAppointments = context
+          .read<AppointmentProvider>()
+          .appointments;
+      final deleted = await auth.deleteAccount(
+        password: password,
+        deleteAccountData: () async {
+          final userId = auth.currentUserId;
+          if (userId != null) {
+            final notifications = NotificationService.instance;
+            await notifications.cancelUserReminders(userId);
+            for (final appointment in activeAppointments) {
+              await notifications.cancelAppointmentRemindersForUser(
+                appointment,
+                userId: userId,
+                includeLegacy: true,
+              );
+            }
+          }
+          final messaging = FirebaseMessagingService.instance;
+          if (messaging.isRegistered) await messaging.disable();
+          await PrescriptionStorageService().deleteAllForCurrentUser();
+          await repository.deleteAccountData();
+        },
+      );
+      if (!mounted) return;
+      if (!deleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              auth.accountDeletionError ?? 'Could not delete the account.',
+            ),
+          ),
+        );
+        return;
+      }
+      final cleanupWarning = auth.accountDeletionError;
+      if (cleanupWarning != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(cleanupWarning)));
+      }
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } finally {
+      if (mounted) setState(() => _accountDeletionInProgress = false);
     }
   }
 
@@ -695,39 +961,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
+                ListTile(
+                  leading: const Icon(Icons.person_remove_outlined),
+                  title: const Text('Delete account'),
+                  subtitle: const Text(
+                    'Permanently delete your account and its data.',
+                  ),
+                  enabled:
+                      !_accountDeletionInProgress && !_demoOperationInProgress,
+                  onTap: _deleteAccount,
+                ),
               ],
             ),
           ),
-          _sectionHeading('Demo tools'),
+          _sectionHeading('Data management'),
           Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.science_outlined),
-                  title: const Text('Load demo data'),
-                  subtitle: const Text(
-                    'Add sample medicines, dose history, appointments and refills.',
-                  ),
-                  enabled: !_demoOperationInProgress,
-                  onTap: _loadDemoData,
-                ),
-                ListTile(
-                  leading: const Icon(Icons.delete_sweep_outlined),
-                  title: const Text('Clear all my data'),
-                  subtitle: const Text(
-                    'Permanently remove this account medicines and health records.',
-                  ),
-                  enabled: !_demoOperationInProgress,
-                  onTap: _clearAllData,
-                ),
-                ListTile(
-                  leading: const Icon(Icons.replay),
-                  title: const Text('Replay intro'),
-                  onTap: _replayIntro,
-                ),
-              ],
+            child: ListTile(
+              leading: const Icon(Icons.delete_sweep_outlined),
+              title: const Text('Clear health data'),
+              subtitle: const Text(
+                'Remove health records; keep your sign-in account and profile.',
+              ),
+              enabled: !_demoOperationInProgress,
+              onTap: _clearAllData,
             ),
           ),
+          if (kDebugMode) ...[
+            _sectionHeading('Development tools'),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.science_outlined),
+                    title: const Text('Load demo data'),
+                    subtitle: const Text(
+                      'Add sample medicines, dose history, appointments and refills.',
+                    ),
+                    enabled: !_demoOperationInProgress,
+                    onTap: _loadDemoData,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.replay),
+                    title: const Text('Replay intro'),
+                    onTap: _replayIntro,
+                  ),
+                ],
+              ),
+            ),
+          ],
           _sectionHeading('About'),
           const Card(
             child: Column(

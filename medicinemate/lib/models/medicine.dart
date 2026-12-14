@@ -4,6 +4,8 @@ import 'map_helpers.dart';
 
 // toMap/fromMap convert between a Medicine and its Firestore document.
 class Medicine {
+  static const defaultLowStockThreshold = 10;
+
   final String id;
   final String name;
   final String dosage;
@@ -32,11 +34,27 @@ class Medicine {
     this.startDate,
     this.doseTimes = const [],
     int? totalStock,
-    this.lowStockThreshold = 10,
+    this.lowStockThreshold = defaultLowStockThreshold,
     this.isCritical = false,
     this.notes = '',
     this.photoBase64,
   }) : totalStock = totalStock ?? remainingStock;
+
+  void validateStockValues() {
+    if (totalStock < 0 || remainingStock < 0 || remainingStock > totalStock) {
+      throw ArgumentError(
+        'Medicine stock must be non-negative and remaining stock cannot '
+        'exceed total stock.',
+      );
+    }
+    if (lowStockThreshold < 0) {
+      throw ArgumentError.value(
+        lowStockThreshold,
+        'lowStockThreshold',
+        'The low-stock threshold cannot be negative.',
+      );
+    }
+  }
 
   Medicine copyWith({
     String? id,
@@ -101,8 +119,25 @@ class Medicine {
             .whereType<Map>()
             .map((item) => _timeFromMap(Map<String, dynamic>.from(item)))
             .toList();
-    final totalStock = mapInt(map['totalStock']);
-    final remainingStock = mapInt(map['remainingStock']);
+    final storedRemainingStock = mapInt(map['remainingStock']);
+    final remainingStock = storedRemainingStock < 0 ? 0 : storedRemainingStock;
+    final storedTotalStock = map['totalStock'] == null
+        ? remainingStock
+        : mapInt(map['totalStock']);
+    final totalStock = storedTotalStock < remainingStock
+        ? remainingStock
+        : storedTotalStock;
+    final parsedLowStockThreshold = _parseThreshold(map['lowStockThreshold']);
+    final lowStockThreshold =
+        parsedLowStockThreshold ?? defaultLowStockThreshold;
+    if (storedRemainingStock < 0 ||
+        storedTotalStock < remainingStock ||
+        (map['lowStockThreshold'] != null && parsedLowStockThreshold == null)) {
+      debugPrint(
+        'Invalid legacy medicine stock metadata was normalized to a safe '
+        'baseline.',
+      );
+    }
     return Medicine(
       id: id ?? mapString(map['id']),
       name: mapString(map['name']),
@@ -119,9 +154,7 @@ class Medicine {
       doseTimes: doseTimes,
       totalStock: totalStock,
       remainingStock: remainingStock,
-      lowStockThreshold: mapInt(map['lowStockThreshold']) == 0
-          ? 10
-          : mapInt(map['lowStockThreshold']),
+      lowStockThreshold: lowStockThreshold,
       isCritical: mapBool(map['isCritical']),
       notes: mapString(map['notes']),
       photoBase64: map['photoBase64'] is String
@@ -134,6 +167,19 @@ class Medicine {
     'hour': time.hour,
     'minute': time.minute,
   };
+
+  static int? _parseThreshold(dynamic value) {
+    if (value is int) return value < 0 ? null : value;
+    if (value is num && value == value.toInt()) {
+      final threshold = value.toInt();
+      return threshold < 0 ? null : threshold;
+    }
+    if (value is String) {
+      final threshold = int.tryParse(value.trim());
+      return threshold == null || threshold < 0 ? null : threshold;
+    }
+    return null;
+  }
 
   static TimeOfDay _timeFromMap(Map<String, dynamic> map) {
     return TimeOfDay(

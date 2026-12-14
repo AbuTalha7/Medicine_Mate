@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -61,10 +63,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
             onPressed: () {
               final quantity = int.tryParse(quantityController.text.trim());
               if (quantity != null && quantity > 0) {
-                Navigator.pop(
-                  context,
-                  (quantity, pharmacyController.text.trim()),
-                );
+                Navigator.pop(context, (
+                  quantity,
+                  pharmacyController.text.trim(),
+                ));
               }
             },
             child: const Text('Save'),
@@ -76,32 +78,110 @@ class _InventoryScreenState extends State<InventoryScreen> {
     pharmacyController.dispose();
     if (refill == null || !mounted) return;
 
+    final provider = context.read<MedicineProvider>();
+    final refillId = provider.newRefillId();
+    await _saveRefill(
+      provider: provider,
+      medicine: medicine,
+      quantity: refill.$1,
+      pharmacy: refill.$2,
+      refillId: refillId,
+    );
+  }
+
+  Future<void> _saveRefill({
+    required MedicineProvider provider,
+    required Medicine medicine,
+    required int quantity,
+    required String pharmacy,
+    required String refillId,
+  }) async {
     try {
-      await context.read<MedicineProvider>().refill(
+      await provider.refill(
         medicineId: medicine.id,
-        quantity: refill.$1,
-        pharmacy: refill.$2,
+        quantity: quantity,
+        pharmacy: pharmacy,
+        refillId: refillId,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Refill recorded.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Refill recorded.')));
     } on FirebaseException catch (exception) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(exception.message ?? 'Could not save this refill.'),
-        ),
+      _showRefillFailure(
+        provider: provider,
+        medicine: medicine,
+        quantity: quantity,
+        pharmacy: pharmacy,
+        refillId: refillId,
+        message: exception.message ?? 'Could not save this refill.',
+        canRetry: true,
+      );
+    } on StateError {
+      if (!mounted) return;
+      _showRefillFailure(
+        provider: provider,
+        medicine: medicine,
+        quantity: quantity,
+        pharmacy: pharmacy,
+        refillId: refillId,
+        message: 'This medicine is no longer available. Refresh inventory.',
+        canRetry: false,
+      );
+    } on ArgumentError catch (error) {
+      if (!mounted) return;
+      _showRefillFailure(
+        provider: provider,
+        medicine: medicine,
+        quantity: quantity,
+        pharmacy: pharmacy,
+        refillId: refillId,
+        message: error.message?.toString() ?? 'Check the refill details.',
+        canRetry: false,
       );
     } catch (error) {
-      debugPrint('Saving refill failed: $error');
+      debugPrint('Saving refill failed: ${error.runtimeType}');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not save this refill. Please try again.'),
-        ),
+      _showRefillFailure(
+        provider: provider,
+        medicine: medicine,
+        quantity: quantity,
+        pharmacy: pharmacy,
+        refillId: refillId,
+        message: 'Could not save this refill. Please try again.',
+        canRetry: true,
       );
     }
+  }
+
+  void _showRefillFailure({
+    required MedicineProvider provider,
+    required Medicine medicine,
+    required int quantity,
+    required String pharmacy,
+    required String refillId,
+    required String message,
+    required bool canRetry,
+  }) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: canRetry
+            ? SnackBarAction(
+                label: 'RETRY',
+                onPressed: () => unawaited(
+                  _saveRefill(
+                    provider: provider,
+                    medicine: medicine,
+                    quantity: quantity,
+                    pharmacy: pharmacy,
+                    refillId: refillId,
+                  ),
+                ),
+              )
+            : null,
+      ),
+    );
   }
 
   Future<void> _openAddMedicine() async {

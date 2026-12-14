@@ -33,8 +33,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       '7 days' => DateTime(today.year, today.month, today.day - 6),
       _ => DateTime(today.year, today.month, today.day - 29),
     };
+    final rangeLogs = _selectedRange == 'All'
+        ? doseProvider.history
+        : logsForPeriod(doseProvider.history, rangeStart, today);
     final logs =
-        logsForPeriod(doseProvider.history, rangeStart, today).where((log) {
+        rangeLogs.where((log) {
           return _selectedFilter == 'All' ||
               log.status.name == _selectedFilter.toLowerCase();
         }).toList()..sort(
@@ -73,16 +76,36 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     onRetry: () => unawaited(doseProvider.load()),
                   )
                 : logs.isEmpty
-                ? EmptyView(
-                    icon: Icons.history,
-                    title: _selectedFilter == 'All'
-                        ? 'No dose history yet'
-                        : 'No $_selectedFilter doses',
-                    message: _selectedFilter == 'All'
-                        ? 'Your recorded doses will appear here.'
-                        : 'Try another filter to see recorded doses.',
-                  )
-                : _historyList(logs, medicineProvider),
+                ? _selectedRange == 'All' &&
+                          doseProvider.historyPageError != null
+                      ? ErrorView(
+                          message: 'Could not load older history.',
+                          onRetry: () =>
+                              unawaited(doseProvider.loadMoreHistory()),
+                        )
+                      : EmptyView(
+                          icon: Icons.history,
+                          title: _selectedFilter == 'All'
+                              ? 'No dose history yet'
+                              : 'No $_selectedFilter doses',
+                          message: _selectedFilter == 'All'
+                              ? 'Your recorded doses will appear here.'
+                              : 'Try another filter to see recorded doses.',
+                          actionLabel:
+                              _selectedRange == 'All' &&
+                                  doseProvider.hasMoreHistory
+                              ? doseProvider.isLoadingMoreHistory
+                                    ? 'Loading older history'
+                                    : 'Load older history'
+                              : null,
+                          onAction:
+                              _selectedRange == 'All' &&
+                                  doseProvider.hasMoreHistory &&
+                                  !doseProvider.isLoadingMoreHistory
+                              ? () => unawaited(doseProvider.loadMoreHistory())
+                              : null,
+                        )
+                : _historyList(logs, doseProvider, medicineProvider),
           ),
         ],
       ),
@@ -90,7 +113,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Widget _buildRangeFilters() {
-    const options = ['Today', '7 days', '30 days'];
+    const options = ['Today', '7 days', '30 days', 'All'];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -132,7 +155,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  Widget _historyList(List<DoseLog> logs, MedicineProvider medicineProvider) {
+  Widget _historyList(
+    List<DoseLog> logs,
+    DoseProvider doseProvider,
+    MedicineProvider medicineProvider,
+  ) {
     final groups = <DateTime, List<DoseLog>>{};
     for (final log in logs) {
       final date = localDay(log.scheduledTime);
@@ -152,6 +179,32 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   medicineProvider.findById(log.medicineId)?.name ?? 'Medicine',
             ),
         ],
+        if (_selectedRange == 'All' && doseProvider.historyPageError != null)
+          ErrorView(
+            message: 'Could not load older history.',
+            onRetry: () => unawaited(doseProvider.loadMoreHistory()),
+          ),
+        if (_selectedRange == 'All' && doseProvider.hasMoreHistory)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: OutlinedButton.icon(
+              onPressed: doseProvider.isLoadingMoreHistory
+                  ? null
+                  : () => unawaited(doseProvider.loadMoreHistory()),
+              icon: doseProvider.isLoadingMoreHistory
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.history),
+              label: Text(
+                doseProvider.isLoadingMoreHistory
+                    ? 'Loading older history'
+                    : 'Load older history',
+              ),
+            ),
+          ),
       ],
     );
   }

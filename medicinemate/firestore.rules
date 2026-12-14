@@ -2,13 +2,214 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == userId;
+    function ownsUser(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
 
-      match /{document=**} {
-        allow read, write: if request.auth != null
-          && request.auth.uid == userId;
+    function isDate(value) {
+      return value is string || value is timestamp;
+    }
+
+    match /users/{userId} {
+      function validProfile(data) {
+        return data.keys().hasAll(['name', 'email', 'phone'])
+          && data.keys().hasOnly(['name', 'email', 'phone'])
+          && data.name is string
+          && data.email is string
+          && data.phone is string;
+      }
+
+      allow read, delete: if ownsUser(userId);
+      allow create, update: if ownsUser(userId)
+        && validProfile(request.resource.data);
+
+      match /medicines/{medicineId} {
+        function validMedicine(data) {
+          return data.keys().hasAll([
+              'id', 'name', 'dosage', 'frequency', 'time',
+              'foodInstruction', 'category', 'startDate', 'doseTimes',
+              'totalStock', 'remainingStock', 'lowStockThreshold',
+              'isCritical', 'notes', 'photoBase64'
+            ])
+            && data.keys().hasOnly([
+              'id', 'name', 'dosage', 'frequency', 'time',
+              'foodInstruction', 'category', 'startDate', 'doseTimes',
+              'totalStock', 'remainingStock', 'lowStockThreshold',
+              'isCritical', 'notes', 'photoBase64'
+            ])
+            && data.id == medicineId
+            && data.name is string
+            && data.dosage is string
+            && data.frequency is string
+            && data.time is string
+            && data.foodInstruction is string
+            && data.category is string
+            && (data.startDate == null || isDate(data.startDate))
+            && data.doseTimes is list
+            && data.totalStock is int
+            && data.totalStock >= 0
+            && data.remainingStock is int
+            && data.remainingStock >= 0
+            && data.lowStockThreshold is int
+            && data.lowStockThreshold >= 0
+            && data.isCritical is bool
+            && data.notes is string
+            && (data.photoBase64 == null || data.photoBase64 is string);
+        }
+
+        allow read: if ownsUser(userId);
+        allow create, update: if ownsUser(userId)
+          && validMedicine(request.resource.data);
+        allow delete: if ownsUser(userId);
+      }
+
+      match /doseLogs/{doseLogId} {
+        function validDoseLog(data) {
+          return data.keys().hasAll([
+              'id', 'medicineId', 'scheduledTime', 'actualTime', 'status'
+            ])
+            && data.keys().hasOnly([
+              'id', 'medicineId', 'scheduledTime', 'actualTime', 'status'
+            ])
+            && data.id == doseLogId
+            && data.medicineId is string
+            && data.medicineId.size() > 0
+            && isDate(data.scheduledTime)
+            && (data.actualTime == null || isDate(data.actualTime))
+            && data.status in [
+              'upcoming', 'taken', 'missed', 'skipped', 'snoozed'
+            ]
+            && (data.status == 'taken'
+              ? data.actualTime != null
+              : data.actualTime == null)
+            && existsAfter(
+              /databases/$(database)/documents/users/$(userId)/medicines/$(data.medicineId)
+            );
+        }
+
+        allow read: if ownsUser(userId);
+        allow create: if ownsUser(userId)
+          && validDoseLog(request.resource.data);
+        allow update: if ownsUser(userId)
+          && validDoseLog(request.resource.data)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.medicineId == resource.data.medicineId;
+        allow delete: if ownsUser(userId);
+      }
+
+      match /refillRecords/{refillId} {
+        function validRefill(data) {
+          return data.keys().hasAll([
+              'id', 'medicineId', 'quantityAdded', 'date', 'pharmacy'
+            ])
+            && data.keys().hasOnly([
+              'id', 'medicineId', 'quantityAdded', 'date', 'pharmacy'
+            ])
+            && data.id == refillId
+            && data.medicineId is string
+            && data.medicineId.size() > 0
+            && data.quantityAdded is int
+            && data.quantityAdded > 0
+            && isDate(data.date)
+            && data.pharmacy is string;
+        }
+
+        allow read: if ownsUser(userId);
+        allow create: if ownsUser(userId)
+          && validRefill(request.resource.data);
+        allow update: if false;
+        allow delete: if ownsUser(userId);
+      }
+
+      match /appointments/{appointmentId} {
+        function validAppointment(data) {
+          return data.keys().hasAll([
+              'id', 'doctorName', 'reason', 'dateTime', 'location', 'notes'
+            ])
+            && data.keys().hasOnly([
+              'id', 'doctorName', 'reason', 'dateTime', 'location', 'notes'
+            ])
+            && data.id == appointmentId
+            && data.doctorName is string
+            && data.reason is string
+            && isDate(data.dateTime)
+            && data.location is string
+            && data.notes is string;
+        }
+
+        allow read: if ownsUser(userId);
+        allow create: if ownsUser(userId)
+          && validAppointment(request.resource.data);
+        allow update: if ownsUser(userId)
+          && validAppointment(request.resource.data)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if ownsUser(userId);
+      }
+
+      match /prescriptions/{prescriptionId} {
+        function validPrescription(data) {
+          return data.keys().hasAll([
+              'id', 'title', 'doctorName', 'date', 'notes',
+              'medicineIds', 'createdAt', 'thumbBase64'
+            ])
+            && data.keys().hasOnly([
+              'id', 'title', 'doctorName', 'date', 'notes',
+              'medicineIds', 'createdAt', 'thumbBase64',
+              'storagePath', 'storageContentType'
+            ])
+            && data.id == prescriptionId
+            && data.title is string
+            && data.doctorName is string
+            && isDate(data.date)
+            && data.notes is string
+            && data.medicineIds is list
+            && isDate(data.createdAt)
+            && (data.thumbBase64 == null || data.thumbBase64 is string)
+            && (!data.keys().hasAny(['storagePath'])
+              || data.storagePath == null
+              || data.storagePath is string)
+            && (!data.keys().hasAny(['storageContentType'])
+              || data.storageContentType == null
+              || data.storageContentType is string);
+        }
+
+        allow read: if ownsUser(userId);
+        allow create: if ownsUser(userId)
+          && validPrescription(request.resource.data);
+        allow update: if ownsUser(userId)
+          && validPrescription(request.resource.data)
+          && request.resource.data.id == resource.data.id;
+        allow delete: if ownsUser(userId);
+      }
+
+      match /prescriptionImages/{prescriptionId} {
+        function validPrescriptionImage(data) {
+          return data.keys().hasAll(['imageBase64'])
+            && data.keys().hasOnly(['imageBase64'])
+            && data.imageBase64 is string
+            && existsAfter(
+              /databases/$(database)/documents/users/$(userId)/prescriptions/$(prescriptionId)
+            );
+        }
+
+        allow read: if ownsUser(userId);
+        allow create, update: if ownsUser(userId)
+          && validPrescriptionImage(request.resource.data);
+        allow delete: if ownsUser(userId);
+      }
+
+      match /devices/{deviceId} {
+        function validDevice(data) {
+          return data.keys().hasAll(['installationId', 'updatedAt'])
+            && data.keys().hasOnly(['installationId', 'updatedAt'])
+            && data.installationId == deviceId
+            && data.updatedAt is timestamp;
+        }
+
+        allow read: if ownsUser(userId);
+        allow create, update: if ownsUser(userId)
+          && validDevice(request.resource.data);
+        allow delete: if ownsUser(userId);
       }
     }
   }

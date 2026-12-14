@@ -7,6 +7,7 @@ import 'providers/appointment_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/dose_provider.dart';
 import 'providers/medicine_provider.dart';
+import 'providers/prescription_provider.dart';
 import 'providers/settings_provider.dart';
 import 'repositories/firestore_medicine_repository.dart';
 import 'repositories/medicine_repository.dart';
@@ -36,25 +37,25 @@ Future<void> main() async {
 
 final MedicineRepository appRepository = FirestoreMedicineRepository();
 
-Future<void> _openMedicineFromNotification(String medicineId) async {
+Future<void> _openMedicineFromNotification(
+  String userId,
+  String medicineId,
+) async {
   final navigator = appNavigatorKey.currentState;
   final context = appNavigatorKey.currentContext;
   if (navigator == null || context == null) {
-    NotificationService.instance.rememberPendingMedicineId(medicineId);
+    NotificationService.instance.rememberPendingMedicineId(userId, medicineId);
     return;
   }
 
-  if (context.read<AuthProvider>().currentUserId == null) {
-    NotificationService.instance.rememberPendingMedicineId(medicineId);
-    navigator.pushAndRemoveUntil<void>(
-      MaterialPageRoute<void>(builder: (_) => const SplashScreen()),
-      (route) => false,
-    );
+  final auth = context.read<AuthProvider>();
+  if (auth.currentUserId != userId) {
     return;
   }
 
   final medicineProvider = context.read<MedicineProvider>();
   await medicineProvider.load();
+  if (auth.currentUserId != userId) return;
   final medicine = medicineProvider.findById(medicineId);
   final currentNavigator = appNavigatorKey.currentState;
   if (medicine == null || currentNavigator == null) return;
@@ -89,6 +90,15 @@ class MedicineMateApp extends StatelessWidget {
                 provider ?? AppointmentProvider(appRepository);
             appointmentProvider.reloadForUser(auth.currentUserId);
             return appointmentProvider;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, PrescriptionProvider>(
+          create: (_) => PrescriptionProvider(appRepository),
+          update: (_, auth, provider) {
+            final prescriptionProvider =
+                provider ?? PrescriptionProvider(appRepository);
+            prescriptionProvider.reloadForUser(auth.currentUserId);
+            return prescriptionProvider;
           },
         ),
         ChangeNotifierProxyProvider2<

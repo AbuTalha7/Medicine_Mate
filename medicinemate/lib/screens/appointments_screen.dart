@@ -3,22 +3,23 @@ import 'package:provider/provider.dart';
 
 import '../models/appointment.dart';
 import '../providers/appointment_provider.dart';
+import '../services/notification_service.dart';
 import '../widgets/appointment_card.dart';
 import '../widgets/state_views.dart';
 import '../utils/friendly_errors.dart';
 import 'add_appointment_screen.dart';
+import 'appointment_detail_screen.dart';
 
 class AppointmentsScreen extends StatelessWidget {
   const AppointmentsScreen({super.key});
 
   Future<void> _addAppointment(BuildContext context) async {
-    final saved = await Navigator.push<bool>(
+    final result = await Navigator.push<AppointmentReminderSyncResult>(
       context,
       MaterialPageRoute(builder: (_) => const AddAppointmentScreen()),
     );
-    if (saved != true || !context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Appointment added')));
+    if (result == null || !context.mounted) return;
+    _showAppointmentResult(context, result, 'Appointment added');
   }
 
   @override
@@ -141,6 +142,13 @@ class _AppointmentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = appointment.dateTime;
+    final reminders = [
+      if (appointment.remind24Hours) '24 hr',
+      if (appointment.remind2Hours) '2 hr',
+    ];
+    final reminderLabel = reminders.isEmpty
+        ? 'No reminders'
+        : 'Reminder: ${reminders.join(' and ')} before';
     return AppointmentCard(
       day: date.day.toString().padLeft(2, '0'),
       month: _monthName(date.month),
@@ -149,6 +157,15 @@ class _AppointmentTile extends StatelessWidget {
       time: TimeOfDay.fromDateTime(date).format(context),
       location: appointment.location,
       past: past,
+      reminderLabel: reminderLabel,
+      onTap: () {
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => AppointmentDetailScreen(appointment: appointment),
+          ),
+        );
+      },
     );
   }
 
@@ -166,4 +183,47 @@ class _AppointmentTile extends StatelessWidget {
     'NOV',
     'DEC',
   ][month - 1];
+}
+
+void _showAppointmentResult(
+  BuildContext context,
+  AppointmentReminderSyncResult result,
+  String successMessage,
+) {
+  final message = switch (result) {
+    AppointmentReminderSyncResult.synchronized ||
+    AppointmentReminderSyncResult.disabled => successMessage,
+    AppointmentReminderSyncResult.permissionDenied =>
+      '$successMessage, but notification permission is off.',
+    AppointmentReminderSyncResult.unsupported =>
+      '$successMessage; local reminders are not supported on this device.',
+    AppointmentReminderSyncResult.accountChanged =>
+      '$successMessage, but the account changed before reminders were updated.',
+    AppointmentReminderSyncResult.failed =>
+      '$successMessage, but its reminder could not be updated.',
+  };
+  final canRetry =
+      result == AppointmentReminderSyncResult.failed ||
+      result == AppointmentReminderSyncResult.permissionDenied;
+  final messenger = ScaffoldMessenger.of(context);
+  final provider = context.read<AppointmentProvider>();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      action: canRetry
+          ? SnackBarAction(
+              label: 'RETRY',
+              onPressed: () async {
+                final retryResult = await provider.retryReminderSync();
+                if (!context.mounted) return;
+                _showAppointmentResult(
+                  context,
+                  retryResult,
+                  'Appointment reminders updated',
+                );
+              },
+            )
+          : null,
+    ),
+  );
 }

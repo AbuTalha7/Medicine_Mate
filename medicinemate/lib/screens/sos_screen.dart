@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../providers/auth_provider.dart';
 import '../services/preferences_service.dart';
 import '../utils/emergency_number.dart';
 import '../widgets/preview_feature_banner.dart';
@@ -20,19 +22,32 @@ class _SosScreenState extends State<SosScreen> {
   final _preferences = PreferencesService();
   String _emergencyNumber = PreferencesService.defaultEmergencyNumber;
   String _emergencyContactNumber = '';
+  String? _loadedUserId;
+  bool _userResolved = false;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_loadEmergencyNumbers());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final userId = Provider.of<AuthProvider?>(context)?.currentUserId;
+    if (_userResolved && _loadedUserId == userId) return;
+    _userResolved = true;
+    _loadedUserId = userId;
+    _emergencyNumber = PreferencesService.defaultEmergencyNumber;
+    _emergencyContactNumber = '';
+    unawaited(_loadEmergencyNumbers(userId));
   }
 
-  Future<void> _loadEmergencyNumbers() async {
+  Future<void> _loadEmergencyNumbers(String? userId) async {
     final values = await Future.wait([
       _preferences.loadEmergencyNumber(),
-      _preferences.loadEmergencyContactNumber(),
+      _preferences.loadEmergencyContactNumber(userId: userId),
     ]);
-    if (!mounted) return;
+    if (!mounted ||
+        Provider.of<AuthProvider?>(context, listen: false)?.currentUserId !=
+            userId ||
+        _loadedUserId != userId) {
+      return;
+    }
     setState(() {
       _emergencyNumber = values[0];
       _emergencyContactNumber = values[1];
@@ -47,8 +62,16 @@ class _SosScreenState extends State<SosScreen> {
   }
 
   Future<void> _callEmergencyContact() async {
-    final number = await _preferences.loadEmergencyContactNumber();
-    if (!mounted) return;
+    final userId = _loadedUserId;
+    if (userId == null) return;
+    final number = await _preferences.loadEmergencyContactNumber(
+      userId: userId,
+    );
+    if (!mounted ||
+        Provider.of<AuthProvider?>(context, listen: false)?.currentUserId !=
+            userId) {
+      return;
+    }
     setState(() => _emergencyContactNumber = number);
     if (number.isNotEmpty) await _openDialer(number);
   }
@@ -69,7 +92,7 @@ class _SosScreenState extends State<SosScreen> {
       );
       if (!opened && mounted) await _showDialerUnavailable(number);
     } catch (error, stackTrace) {
-      debugPrint('Opening the phone dialer failed: $error');
+      debugPrint('Opening the phone dialer failed: ${error.runtimeType}');
       debugPrintStack(stackTrace: stackTrace);
       if (mounted) await _showDialerUnavailable(number);
     }

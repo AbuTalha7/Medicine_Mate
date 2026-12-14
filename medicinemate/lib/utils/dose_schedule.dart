@@ -6,6 +6,14 @@ List<DoseLog> generateDailyDoses(Medicine medicine, DateTime date) {
   final time = parseMedicineTime(medicine.time);
   if (time == null || medicine.id.isEmpty) return const [];
 
+  final localDate = date.toLocal();
+  final day = DateTime(localDate.year, localDate.month, localDate.day);
+  final startDate = medicine.startDate?.toLocal();
+  if (startDate != null &&
+      day.isBefore(DateTime(startDate.year, startDate.month, startDate.day))) {
+    return const [];
+  }
+
   final frequency = medicine.frequency.trim().toLowerCase();
   final count = switch (frequency) {
     'once daily' || 'custom' => 1,
@@ -15,7 +23,6 @@ List<DoseLog> generateDailyDoses(Medicine medicine, DateTime date) {
   };
   if (count == 0) return const [];
 
-  final day = DateTime(date.year, date.month, date.day);
   final startMinutes = time.hour * 60 + time.minute;
   return List.generate(count, (slot) {
     final minutes = (startMinutes + slot * (24 ~/ count) * 60) % (24 * 60);

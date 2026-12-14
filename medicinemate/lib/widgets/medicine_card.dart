@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/dose_log.dart';
+import '../models/medicine.dart';
 import '../providers/dose_provider.dart';
 import 'dose_action_bar.dart';
 import 'dose_status_chip.dart';
@@ -15,6 +16,7 @@ class MedicineCard extends StatelessWidget {
   final String time;
   final String foodInstruction;
   final int remainingStock;
+  final int lowStockThreshold;
   final String? photoBase64;
   final DoseLog? doseLog;
   final Future<DoseActionResult> Function(String)? onTaken;
@@ -32,6 +34,7 @@ class MedicineCard extends StatelessWidget {
     required this.time,
     required this.foodInstruction,
     required this.remainingStock,
+    this.lowStockThreshold = Medicine.defaultLowStockThreshold,
     this.photoBase64,
     this.doseLog,
     this.onTaken,
@@ -42,7 +45,7 @@ class MedicineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool lowStock = remainingStock < 10;
+    final bool lowStock = remainingStock <= lowStockThreshold;
     final colorScheme = Theme.of(context).colorScheme;
     final heroTag = 'medicine-${medicineId.isEmpty ? name : medicineId}';
 

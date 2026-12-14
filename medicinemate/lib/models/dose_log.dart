@@ -58,3 +58,47 @@ class DoseLog {
     );
   }
 }
+
+bool isValidDoseTransition(
+  DoseLog current,
+  DoseLog updated, {
+  required int stockDelta,
+}) {
+  if (current.id != updated.id || current.medicineId != updated.medicineId) {
+    return false;
+  }
+
+  // Open states may resolve; terminal states only reopen through Undo.
+  final canTransition = switch (current.status) {
+    DoseStatus.upcoming => const {
+      DoseStatus.upcoming,
+      DoseStatus.taken,
+      DoseStatus.missed,
+      DoseStatus.skipped,
+      DoseStatus.snoozed,
+    }.contains(updated.status),
+    DoseStatus.snoozed => const {
+      DoseStatus.upcoming,
+      DoseStatus.taken,
+      DoseStatus.missed,
+      DoseStatus.skipped,
+      DoseStatus.snoozed,
+    }.contains(updated.status),
+    DoseStatus.taken =>
+      updated.status == DoseStatus.upcoming ||
+          updated.status == DoseStatus.snoozed,
+    DoseStatus.skipped =>
+      updated.status == DoseStatus.upcoming ||
+          updated.status == DoseStatus.snoozed,
+    DoseStatus.missed => false,
+  };
+  if (!canTransition) return false;
+
+  if (updated.status == DoseStatus.taken) {
+    return stockDelta == -1 && updated.actualTime != null;
+  }
+  if (current.status == DoseStatus.taken) {
+    return stockDelta == 1 && updated.actualTime == null;
+  }
+  return stockDelta == 0 && updated.actualTime == null;
+}

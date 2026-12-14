@@ -166,6 +166,7 @@ class DashboardScreen extends StatelessWidget {
                     ),
                     foodInstruction: nextMedicine.foodInstruction,
                     remainingStock: nextMedicine.remainingStock,
+                    lowStockThreshold: nextMedicine.lowStockThreshold,
                     doseLog: nextDoseLog,
                     onTaken: doseProvider.markTaken,
                     onSkipped: doseProvider.markSkipped,

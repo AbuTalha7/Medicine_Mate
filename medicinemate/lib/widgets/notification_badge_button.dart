@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/appointment_provider.dart';
+import '../providers/auth_provider.dart';
 import '../providers/dose_provider.dart';
 import '../providers/medicine_provider.dart';
 import '../services/preferences_service.dart';
@@ -25,6 +26,8 @@ class _NotificationBadgeButtonState extends State<NotificationBadgeButton> {
   bool _includeAppointments = false;
   bool _preferencesLoaded = false;
   int _loadGeneration = 0;
+  String? _loadedUserId;
+  bool _userResolved = false;
 
   @override
   void initState() {
@@ -32,6 +35,20 @@ class _NotificationBadgeButtonState extends State<NotificationBadgeButton> {
     PreferencesService.notificationPreferencesRevision.addListener(
       _loadPreferences,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final userId = context.watch<AuthProvider>().currentUserId;
+    if (_userResolved && _loadedUserId == userId) return;
+    _userResolved = true;
+    _loadedUserId = userId;
+    _readIds = {};
+    _includeRefills = PreferencesService.defaultRefillAlertsEnabled;
+    _includeAppointments =
+        PreferencesService.defaultAppointmentRemindersEnabled;
+    _preferencesLoaded = false;
     unawaited(_loadPreferences());
   }
 
@@ -45,12 +62,21 @@ class _NotificationBadgeButtonState extends State<NotificationBadgeButton> {
 
   Future<void> _loadPreferences() async {
     final generation = ++_loadGeneration;
+    final userId = context.read<AuthProvider>().currentUserId;
     try {
-      final readIds = await _preferences.loadReadNotificationIds();
-      final includeRefills = await _preferences.loadRefillAlertsEnabled();
+      final readIds = await _preferences.loadReadNotificationIds(
+        userId: userId,
+      );
+      final includeRefills = await _preferences.loadRefillAlertsEnabled(
+        userId: userId,
+      );
       final includeAppointments = await _preferences
-          .loadAppointmentRemindersEnabled();
-      if (!mounted || generation != _loadGeneration) return;
+          .loadAppointmentRemindersEnabled(userId: userId);
+      if (!mounted ||
+          generation != _loadGeneration ||
+          context.read<AuthProvider>().currentUserId != userId) {
+        return;
+      }
       setState(() {
         _readIds = readIds;
         _includeRefills = includeRefills;
@@ -58,7 +84,9 @@ class _NotificationBadgeButtonState extends State<NotificationBadgeButton> {
         _preferencesLoaded = true;
       });
     } catch (error) {
-      debugPrint('Loading notification badge preferences failed: $error');
+      debugPrint(
+        'Loading notification badge preferences failed: ${error.runtimeType}',
+      );
     }
   }
 

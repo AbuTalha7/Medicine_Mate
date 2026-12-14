@@ -44,11 +44,16 @@ class _DoseActionBarState extends State<DoseActionBar> {
       if (!mounted) return;
       switch (result) {
         case DoseActionResult.success:
+        case DoseActionResult.reminderSyncFailed:
           final messenger = ScaffoldMessenger.maybeOf(context);
           if (messenger == null) return;
           messenger.showSnackBar(
             SnackBar(
-              content: Text(successMessage),
+              content: Text(
+                result == DoseActionResult.success
+                    ? successMessage
+                    : '$successMessage Reminder could not be updated.',
+              ),
               duration: const Duration(seconds: 8),
               action: undoable
                   ? SnackBarAction(
@@ -79,8 +84,9 @@ class _DoseActionBarState extends State<DoseActionBar> {
       }
     } catch (error) {
       if (!mounted) return;
+      debugPrint('Dose action failed (${error.runtimeType}).');
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Could not update this dose. $error')),
+        const SnackBar(content: Text('Could not update this dose. Try again.')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -91,13 +97,24 @@ class _DoseActionBarState extends State<DoseActionBar> {
     try {
       final result = await widget.onUndo(widget.doseLog.id);
       if (!mounted || result == DoseActionResult.success) return;
+      if (result == DoseActionResult.reminderSyncFailed) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Dose restored, but its reminder could not be updated.',
+            ),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content: Text('This dose can no longer be undone.')),
       );
     } catch (error) {
       if (!mounted) return;
+      debugPrint('Undo dose action failed (${error.runtimeType}).');
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Could not undo this dose. $error')),
+        const SnackBar(content: Text('Could not undo this dose. Try again.')),
       );
     }
   }

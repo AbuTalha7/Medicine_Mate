@@ -49,6 +49,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       );
       _selectedDay = _displayedMonth;
     });
+    final firstOfMonth = DateTime(_displayedMonth.year, _displayedMonth.month);
+    unawaited(context.read<DoseProvider>().ensureHistoryBefore(firstOfMonth));
   }
 
   void _goToToday() {

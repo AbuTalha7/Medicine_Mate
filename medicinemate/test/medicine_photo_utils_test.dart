@@ -16,4 +16,13 @@ void main() {
   test('photo decoder returns decoded bytes for valid base64', () {
     expect(decodePhotoBase64(base64Encode([1, 2, 3])), [1, 2, 3]);
   });
+
+  test('account changes can clear cached private photo bytes', () {
+    final encoded = base64Encode([4, 5, 6]);
+    final first = decodePhotoBase64(encoded);
+
+    clearDecodedPhotoCache();
+
+    expect(identical(decodePhotoBase64(encoded), first), isFalse);
+  });
 }

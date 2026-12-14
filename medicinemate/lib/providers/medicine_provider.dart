@@ -134,11 +134,11 @@ class MedicineProvider extends ChangeNotifier {
       } catch (exception) {
         if (generation != _loadGeneration) return;
         refillError = exception.toString();
-        debugPrint('Loading refill records failed: $exception');
+        debugPrint('Loading refill records failed: ${exception.runtimeType}');
       }
     } catch (exception) {
       if (generation != _loadGeneration) return;
-      debugPrint('Loading medicines failed: $exception');
+      debugPrint('Loading medicines failed: ${exception.runtimeType}');
       error = exception.toString();
     } finally {
       if (generation == _loadGeneration) {
@@ -150,6 +150,7 @@ class MedicineProvider extends ChangeNotifier {
 
   void reloadForUser(String? userId) {
     if (_loadedUserId == userId) return;
+    final previousUserId = _loadedUserId;
     _loadedUserId = userId;
     _loadGeneration++;
     _medicines = [];
@@ -158,7 +159,9 @@ class MedicineProvider extends ChangeNotifier {
     isLoading = true;
     notifyListeners();
     if (userId == null) {
-      unawaited(_notifications.cancelAll());
+      if (previousUserId != null) {
+        unawaited(_notifications.cancelUserReminders(previousUserId));
+      }
     } else {
       scheduleMicrotask(() => unawaited(_loadAndRescheduleReminders()));
     }
@@ -184,43 +187,89 @@ class MedicineProvider extends ChangeNotifier {
   }
 
   Future<void> deleteMedicine(String medicineId) async {
-    await repository.deleteMedicine(medicineId);
-    await _notifications.cancelMedicine(medicineId);
-    await load();
+    try {
+      await repository.deleteMedicine(medicineId);
+    } catch (_) {
+      await load();
+      rethrow;
+    }
+
+    final refreshAfterDelete = isLoading;
+    if (refreshAfterDelete) _loadGeneration++;
+    _medicines.removeWhere((medicine) => medicine.id == medicineId);
+    error = null;
+    notifyListeners();
+    try {
+      await _notifications.cancelMedicine(medicineId);
+    } finally {
+      if (refreshAfterDelete) await load();
+    }
   }
 
   Future<void> _loadAndRescheduleReminders() async {
+    final userId = _loadedUserId;
+    if (userId == null) return;
     await load();
-    if (error != null || !_notifications.isSupported) return;
-    final enabled = await _preferences.loadDoseRemindersEnabled();
-    await _notifications.rescheduleAllAfterLogin(medicines, enabled: enabled);
+    if (_loadedUserId != userId ||
+        error != null ||
+        !_notifications.isSupported) {
+      return;
+    }
+    final enabled = await _preferences.loadDoseRemindersEnabled(userId: userId);
+    if (_loadedUserId != userId) return;
+    await _notifications.rescheduleAllAfterLogin(
+      medicines,
+      enabled: enabled,
+      userId: userId,
+    );
   }
 
   Future<void> _syncMedicineReminder(String medicineId) async {
     if (!_notifications.isSupported) return;
+    final userId = _loadedUserId;
+    if (userId == null) return;
     final medicine = findById(medicineId);
     if (medicine == null) return;
-    final enabled = await _preferences.loadDoseRemindersEnabled();
-    await _notifications.syncMedicine(medicine, enabled: enabled);
+    final enabled = await _preferences.loadDoseRemindersEnabled(userId: userId);
+    if (_loadedUserId != userId) return;
+    await _notifications.syncMedicine(
+      medicine,
+      enabled: enabled,
+      userId: userId,
+    );
   }
 
   Future<void> refill({
     required String medicineId,
     required int quantity,
     String pharmacy = '',
+    required String refillId,
   }) async {
-    final medicine = findById(medicineId);
-    if (medicine == null || quantity <= 0) return;
+    if (medicineId.trim().isEmpty) {
+      throw ArgumentError.value(
+        medicineId,
+        'medicineId',
+        'A medicine ID is required.',
+      );
+    }
+    if (quantity <= 0) {
+      throw ArgumentError.value(
+        quantity,
+        'quantity',
+        'The refill quantity must be greater than zero.',
+      );
+    }
+    if (refillId.trim().isEmpty) {
+      throw ArgumentError.value(
+        refillId,
+        'refillId',
+        'A refill ID is required.',
+      );
+    }
 
-    await repository.updateMedicine(
-      medicine.copyWith(
-        totalStock: medicine.totalStock + quantity,
-        remainingStock: medicine.remainingStock + quantity,
-      ),
-    );
-    await repository.addRefill(
+    await repository.applyRefill(
       RefillRecord(
-        id: _newId('refill'),
+        id: refillId,
         medicineId: medicineId,
         quantityAdded: quantity,
         date: DateTime.now(),
@@ -231,13 +280,12 @@ class MedicineProvider extends ChangeNotifier {
   }
 
   Future<void> adjustStock(String medicineId, int amount) async {
-    final medicine = findById(medicineId);
-    if (medicine == null) return;
-    final updatedStock = medicine.remainingStock + amount;
-    if (updatedStock < 0) return;
-    await updateMedicine(medicine.copyWith(remainingStock: updatedStock));
+    await repository.adjustStock(medicineId, amount);
+    await load();
   }
 
   static String _newId(String prefix) =>
       '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+
+  String newRefillId() => _newId('refill');
 }

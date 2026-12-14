@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../providers/ai_assistant_provider.dart';
+import '../services/ai_assistant_service.dart';
 import '../widgets/chat_bubble.dart';
-import '../widgets/preview_feature_banner.dart';
 
 class AiAssistantScreen extends StatefulWidget {
-  const AiAssistantScreen({super.key});
+  final AiAssistantProvider? provider;
+
+  const AiAssistantScreen({super.key, this.provider});
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -13,49 +16,56 @@ class AiAssistantScreen extends StatefulWidget {
 class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  late final AiAssistantProvider _provider =
+      widget.provider ??
+      AiAssistantProvider(service: const LocalMedicineMateSupportService());
   final List<_ChatMessage> _messages = [
-    const _ChatMessage(text: "What does 'after food' mean?", fromUser: true),
     const _ChatMessage(
-      text: 'It means you should take the medicine after eating a meal, usually within 30 minutes. This helps reduce stomach upset.',
+      text: 'I can answer verified MedicineMate app-support questions. Clinical medication questions require a secure backend and are not answered here.',
       fromUser: false,
-      source: 'Source: General medication guide',
-    ),
-    const _ChatMessage(
-      text: 'Can I take Panadol with Vitamin D?',
-      fromUser: true,
-    ),
-    const _ChatMessage(
-      text: 'These are generally not known to interact, but ask your doctor or pharmacist to be sure.',
-      fromUser: false,
+      source: 'MedicineMate verified app documentation',
     ),
   ];
+  bool _isSending = false;
 
   final List<String> _suggestions = [
-    "What does 'after food' mean?",
-    'What if I miss a dose?',
-    'How should I store medicines?',
-    'What is a refill?',
+    'How do I add a medicine?',
+    'How do I view history?',
+    'How do I add a prescription?',
+    'How do I change notification settings?',
   ];
 
   @override
   void dispose() {
     _controller.dispose();
     _scrollController.dispose();
+    if (widget.provider == null) _provider.dispose();
     super.dispose();
   }
 
-  void _addMessage(String text) {
+  Future<void> _addMessage(String text) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || _isSending) return;
     setState(() {
       _messages.add(_ChatMessage(text: trimmed, fromUser: true));
-      _messages.add(
-        const _ChatMessage(
-          text: 'This is a demo answer. Please ask your doctor or pharmacist for personal advice.',
-          fromUser: false,
-        ),
-      );
       _controller.clear();
+      _isSending = true;
+    });
+    final response = await _provider.send(trimmed);
+    if (!mounted) return;
+    setState(() {
+      _isSending = false;
+      if (response != null) {
+        _messages.add(
+          _ChatMessage(
+            text: response.text,
+            fromUser: false,
+            source: response.source,
+          ),
+        );
+      } else if (_provider.error != null) {
+        _messages.add(_ChatMessage(text: _provider.error!, fromUser: false));
+      }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -89,16 +99,13 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       ),
       body: Column(
         children: [
-          const PreviewFeatureBanner(),
           const Card(
             margin: EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: ListTile(
               leading: Icon(Icons.info_outline, color: Colors.teal),
-              title: Text(
-                'Demo only: this assistant gives sample answers, not live AI responses.',
-              ),
+              title: Text('App support answers are local and documented.'),
               subtitle: Text(
-                'It cannot diagnose, prescribe or change your doses.',
+                'Clinical medication questions are unavailable until a secure backend is configured.',
               ),
             ),
           ),
@@ -117,6 +124,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
               },
             ),
           ),
+          if (_isSending)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: CircularProgressIndicator(),
+            ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -127,7 +139,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
                         label: Text(suggestion),
-                        onPressed: () => _addMessage(suggestion),
+                        onPressed: _isSending
+                            ? null
+                            : () => _addMessage(suggestion),
                       ),
                     ),
                   )
@@ -144,10 +158,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                     child: TextField(
                       controller: _controller,
                       textInputAction: TextInputAction.send,
-                      onSubmitted: _addMessage,
+                      onSubmitted: (value) => _addMessage(value),
                       decoration: const InputDecoration(
-                        hintText: 'Ask a general question...',
-                        prefixIcon: Icon(Icons.mic_none),
+                        hintText: 'Ask a MedicineMate app-support question...',
+                        prefixIcon: Icon(Icons.info_outline),
                       ),
                     ),
                   ),
@@ -155,7 +169,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   CircleAvatar(
                     backgroundColor: Theme.of(context).colorScheme.primary,
                     child: IconButton(
-                      onPressed: () => _addMessage(_controller.text),
+                      onPressed: _isSending
+                          ? null
+                          : () => _addMessage(_controller.text),
                       color: Colors.white,
                       icon: const Icon(Icons.send),
                     ),

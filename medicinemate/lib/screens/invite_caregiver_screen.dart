@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../widgets/preview_feature_banner.dart';
-
 class InviteCaregiverScreen extends StatefulWidget {
   const InviteCaregiverScreen({super.key});
 
@@ -24,7 +22,6 @@ class _InviteCaregiverScreenState extends State<InviteCaregiverScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            const PreviewFeatureBanner(sampleData: true),
             const TextField(
               decoration: InputDecoration(
                 labelText: 'Name',
@@ -92,17 +89,21 @@ class _InviteCaregiverScreenState extends State<InviteCaregiverScreen> {
               onChanged: (value) => setState(() => _appointments = value),
             ),
             const SizedBox(height: 16),
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.lock_outline),
+                title: Text('Secure backend required'),
+                subtitle: Text(
+                  'The invitation workflow is shown for review only. No invitation is sent without trusted UID-based backend enforcement.',
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Invitations are a preview feature; no invitation was sent.',
-                    ),
-                  ),
-                ),
-                child: const Text('Preview invitation'),
+                onPressed: null,
+                child: const Text('Invitation unavailable'),
               ),
             ),
           ],

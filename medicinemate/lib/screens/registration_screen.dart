@@ -19,7 +19,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  bool _agreedToTerms = false;
   bool _showPassword = false;
   bool _showConfirmPassword = false;
   String? _formError;
@@ -48,10 +47,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   Future<void> _register() async {
     if (!_formKey.currentState!.validate()) return;
-    if (!_agreedToTerms) {
-      setState(() => _formError = 'Please accept the Terms and Conditions.');
-      return;
-    }
 
     setState(() => _formError = null);
     final success = await context.read<AuthProvider>().register(
@@ -139,6 +134,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 suffixIcon: IconButton(
                   onPressed: () =>
                       setState(() => _showPassword = !_showPassword),
+                  tooltip: _showPassword ? 'Hide password' : 'Show password',
                   icon: Icon(
                     _showPassword ? Icons.visibility_off : Icons.visibility,
                   ),
@@ -159,6 +155,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   onPressed: () => setState(
                     () => _showConfirmPassword = !_showConfirmPassword,
                   ),
+                  tooltip: _showConfirmPassword
+                      ? 'Hide password confirmation'
+                      : 'Show password confirmation',
                   icon: Icon(
                     _showConfirmPassword
                         ? Icons.visibility_off
@@ -171,17 +170,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   : null,
             ),
             const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _agreedToTerms,
-              onChanged: (value) {
-                setState(() {
-                  _agreedToTerms = value ?? false;
-                  _formError = null;
-                });
-              },
-              title: const Text('I agree to the Terms and Conditions'),
-              controlAffinity: ListTileControlAffinity.leading,
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text('Privacy Policy and Terms are not yet published.'),
+                subtitle: Text(
+                  'Registration remains enabled for development and testing only.',
+                ),
+              ),
             ),
             Consumer<AuthProvider>(
               builder: (context, auth, _) {
@@ -189,10 +185,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 if (message == null) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    message,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
                 );

@@ -77,7 +77,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isAddingSamples = false;
   bool _remindersOff = false;
   bool _reminderBannerDismissed = false;
-  bool _checkingReminderPermission = false;
   final _searchController = TextEditingController();
   final _preferences = PreferencesService();
   Timer? _debounce;
@@ -85,13 +84,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _selectedFilter = 'All';
   MedicineSortOption _sortOption = MedicineSortOption.nameAscending;
   bool _filterPreferenceLoaded = false;
+  String? _filterUserId;
+  String? _reminderUserId;
+  int _filterLoadGeneration = 0;
+  int _reminderBannerGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(_onSearchChanged);
-    unawaited(_refreshReminderBanner());
   }
 
   @override
@@ -103,24 +105,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _refreshReminderBanner() async {
     if (kIsWeb) return;
-    if (_checkingReminderPermission) return;
-    _checkingReminderPermission = true;
-    try {
-      final enabled = await _preferences.loadDoseRemindersEnabled();
-      final service = NotificationService.instance;
-      final remindersOff =
-          enabled &&
-          service.isSupported &&
-          !await service.areNotificationsEnabled();
-      if (!mounted) return;
-      if (_remindersOff != remindersOff) {
-        setState(() {
-          _remindersOff = remindersOff;
-          if (!remindersOff) _reminderBannerDismissed = false;
-        });
-      }
-    } finally {
-      _checkingReminderPermission = false;
+    final userId = context.read<AuthProvider>().currentUserId;
+    final generation = ++_reminderBannerGeneration;
+    final enabled = await _preferences.loadDoseRemindersEnabled(userId: userId);
+    final service = NotificationService.instance;
+    final remindersOff =
+        userId != null &&
+        enabled &&
+        service.isSupported &&
+        !await service.areNotificationsEnabled();
+    if (!mounted ||
+        generation != _reminderBannerGeneration ||
+        context.read<AuthProvider>().currentUserId != userId) {
+      return;
+    }
+    if (_remindersOff != remindersOff) {
+      setState(() {
+        _remindersOff = remindersOff;
+        if (!remindersOff) _reminderBannerDismissed = false;
+      });
     }
   }
 
@@ -130,17 +133,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_filterPreferenceLoaded) return;
-    _filterPreferenceLoaded = true;
-    unawaited(_loadFilterPreference());
+    final userId = context.watch<AuthProvider>().currentUserId;
+    if (!_filterPreferenceLoaded || _filterUserId != userId) {
+      if (_filterPreferenceLoaded) {
+        _debounce?.cancel();
+        _searchController.clear();
+        _searchQuery = '';
+      }
+      _filterPreferenceLoaded = true;
+      _filterUserId = userId;
+      _selectedFilter = 'All';
+      unawaited(_loadFilterPreference(userId));
+    }
+    if (_reminderUserId != userId) {
+      _reminderUserId = userId;
+      _remindersOff = false;
+      _reminderBannerDismissed = false;
+      unawaited(_refreshReminderBanner());
+    }
   }
 
-  Future<void> _loadFilterPreference() async {
-    final savedFilter = await _preferences.loadLastFilter();
-    if (!mounted) return;
+  Future<void> _loadFilterPreference(String? userId) async {
+    final generation = ++_filterLoadGeneration;
+    final savedFilter = await _preferences.loadLastFilter(userId: userId);
+    if (!mounted ||
+        generation != _filterLoadGeneration ||
+        context.read<AuthProvider>().currentUserId != userId) {
+      return;
+    }
     setState(() {
       _selectedFilter = savedFilter;
     });
+  }
+
+  Future<void> _saveFilterPreference(String filter) async {
+    final userId = context.read<AuthProvider>().currentUserId;
+    if (userId == null) return;
+    try {
+      await _preferences.saveLastFilter(filter, userId: userId);
+    } catch (error) {
+      debugPrint(
+        'Could not save medicine filter preference: ${error.runtimeType}',
+      );
+    }
   }
 
   void _onSearchChanged() {
@@ -158,12 +193,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _searchQuery = '';
       _selectedFilter = 'All';
     });
-    unawaited(_preferences.saveLastFilter('All'));
+    unawaited(_saveFilterPreference('All'));
   }
 
   void _selectFilter(String filter) {
     setState(() => _selectedFilter = filter);
-    unawaited(_preferences.saveLastFilter(filter));
+    unawaited(_saveFilterPreference(filter));
   }
 
   @override
@@ -308,7 +343,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _selectedFilter == 'All') return;
         setState(() => _selectedFilter = 'All');
-        unawaited(_preferences.saveLastFilter('All'));
+        unawaited(_saveFilterPreference('All'));
       });
     }
     final userName = authProvider.currentUser?.name.trim();
@@ -582,20 +617,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
       );
-      children.add(
-        Center(
-          child: OutlinedButton(
-            onPressed: _isAddingSamples ? null : _addSampleMedicines,
-            child: _isAddingSamples
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Add 5 sample medicines'),
+      if (kDebugMode) {
+        children.add(
+          Center(
+            child: OutlinedButton(
+              onPressed: _isAddingSamples ? null : _addSampleMedicines,
+              child: _isAddingSamples
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add 5 sample medicines'),
+            ),
           ),
-        ),
-      );
+        );
+      }
     } else if (filteredMedicines.isEmpty) {
       children.add(
         SizedBox(
@@ -678,6 +715,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   .formatTimeOfDay(TimeOfDay.fromDateTime(dose.scheduledTime)),
         foodInstruction: medicine.foodInstruction,
         remainingStock: medicine.remainingStock,
+        lowStockThreshold: medicine.lowStockThreshold,
         doseLog: dose,
         onTaken: doseProvider.markTaken,
         onSkipped: doseProvider.markSkipped,

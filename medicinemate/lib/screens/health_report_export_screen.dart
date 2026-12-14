@@ -1,6 +1,19 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:typed_data';
 
-import '../widgets/preview_feature_banner.dart';
+import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'package:provider/provider.dart';
+
+import '../models/appointment.dart';
+import '../models/dose_log.dart';
+import '../models/medicine.dart';
+import '../providers/appointment_provider.dart';
+import '../providers/auth_provider.dart';
+import '../providers/dose_provider.dart';
+import '../providers/medicine_provider.dart';
+import '../services/health_report_generator.dart';
+import '../utils/dose_stats.dart';
 
 class HealthReportExportScreen extends StatefulWidget {
   const HealthReportExportScreen({super.key});
@@ -12,15 +25,31 @@ class HealthReportExportScreen extends StatefulWidget {
 
 class _HealthReportExportScreenState extends State<HealthReportExportScreen> {
   String _period = 'Last 30 days';
+  DateTime _customStart = DateTime.now().subtract(const Duration(days: 30));
+  DateTime _customEnd = DateTime.now();
   final Map<String, bool> _include = {
     'Medicine list': true,
     'Dosage history': true,
     'Adherence percentage': true,
     'Missed-dose trends': true,
+    'Appointments': true,
   };
+  bool _isGenerating = false;
+  final _generator = const HealthReportGenerator();
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final medicines = context.watch<MedicineProvider>();
+    final doses = context.watch<DoseProvider>();
+    final appointments = context.watch<AppointmentProvider>();
+    final data = _reportData(
+      patientName: auth.currentUser?.name ?? 'Account holder',
+      medicines: medicines.medicines,
+      doseLogs: doses.history,
+      appointments: appointments.appointments,
+    );
+
     return Scaffold(
       appBar: AppBar(title: const Text('Health Report')),
       body: SingleChildScrollView(
@@ -28,7 +57,6 @@ class _HealthReportExportScreenState extends State<HealthReportExportScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const PreviewFeatureBanner(sampleData: true),
             const Text(
               'Report period',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -47,6 +75,26 @@ class _HealthReportExportScreenState extends State<HealthReportExportScreen> {
                       )
                       .toList(),
             ),
+            if (_period == 'Custom') ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _pickCustomDate(isStart: true),
+                      child: Text('From ${_formatDate(_customStart)}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _pickCustomDate(isStart: false),
+                      child: Text('To ${_formatDate(_customEnd)}'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 20),
             const Text(
               'Include in report',
@@ -62,76 +110,170 @@ class _HealthReportExportScreenState extends State<HealthReportExportScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            _preview(context),
+            _preview(context, data),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('PDF export coming soon')),
-                  );
-                },
-                icon: const Icon(Icons.picture_as_pdf),
-                label: const Text('PDF export coming soon'),
+                onPressed: _isGenerating ? null : _previewPdf,
+                icon: _isGenerating
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.picture_as_pdf),
+                label: const Text('Preview / print / save PDF'),
               ),
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showSharingPreview(context),
-                    icon: const Icon(Icons.email_outlined),
-                    label: const Text('Email (coming soon)'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showSharingPreview(context),
-                    icon: const Icon(Icons.chat),
-                    label: const Text('WhatsApp (coming soon)'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showSharingPreview(context),
-                    icon: const Icon(Icons.share),
-                    label: const Text('Other (coming soon)'),
-                  ),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isGenerating ? null : _sharePdf,
+                icon: const Icon(Icons.share),
+                label: const Text('Share PDF'),
+              ),
             ),
             const SizedBox(height: 12),
-            const Text('Share this report with your doctor before a check-up.'),
+            const Text(
+              'The report includes only records from the signed-in account. Review it before sharing.',
+            ),
           ],
         ),
       ),
     );
   }
 
-  void _showSharingPreview(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Report sharing is a preview feature; nothing was sent.'),
+  Future<void> _pickCustomDate({required bool isStart}) async {
+    final initial = isStart ? _customStart : _customEnd;
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      if (isStart) {
+        _customStart = selected;
+        if (_customStart.isAfter(_customEnd)) _customEnd = _customStart;
+      } else {
+        _customEnd = selected;
+        if (_customEnd.isBefore(_customStart)) _customStart = _customEnd;
+      }
+    });
+  }
+
+  Future<void> _previewPdf() async {
+    setState(() => _isGenerating = true);
+    try {
+      await Printing.layoutPdf(
+        name: 'medicine-mate-health-report.pdf',
+        onLayout: (_) async => _generatePdf(),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not generate the report.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  Future<void> _sharePdf() async {
+    setState(() => _isGenerating = true);
+    try {
+      final bytes = await _generatePdf();
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'medicine-mate-health-report.pdf',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not share the report.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  Future<Uint8List> _generatePdf() async {
+    final range = _periodRange();
+    final authProvider = context.read<AuthProvider>();
+    final medicineProvider = context.read<MedicineProvider>();
+    final doseProvider = context.read<DoseProvider>();
+    final appointmentProvider = context.read<AppointmentProvider>();
+    await doseProvider.ensureHistoryBefore(range.start);
+    if (!mounted) throw StateError('The report screen is no longer available.');
+    final data = _reportData(
+      patientName: authProvider.currentUser?.name ?? 'Account holder',
+      medicines: medicineProvider.medicines,
+      doseLogs: doseProvider.history,
+      appointments: appointmentProvider.appointments,
+    );
+    return _generator.generate(data);
+  }
+
+  HealthReportData _reportData({
+    required String patientName,
+    required List<Medicine> medicines,
+    required List<DoseLog> doseLogs,
+    required List<Appointment> appointments,
+  }) {
+    final range = _periodRange();
+    return HealthReportData(
+      patientName: patientName,
+      periodStart: range.start,
+      periodEnd: range.end,
+      medicines: medicines,
+      doseLogs: doseLogs,
+      appointments: appointments,
+      include: HealthReportIncludeOptions(
+        medicineList: _include['Medicine list'] ?? false,
+        dosageHistory: _include['Dosage history'] ?? false,
+        adherence: _include['Adherence percentage'] ?? false,
+        missedDoseTrends: _include['Missed-dose trends'] ?? false,
+        appointments: _include['Appointments'] ?? false,
       ),
     );
   }
 
-  Widget _preview(BuildContext context) {
+  ({DateTime start, DateTime end}) _periodRange() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (_period == 'Custom') {
+      return (start: localDay(_customStart), end: localDay(_customEnd));
+    }
+    final days = switch (_period) {
+      'Last 7 days' => 7,
+      'Last 90 days' => 90,
+      _ => 30,
+    };
+    return (
+      start: DateTime(today.year, today.month, today.day - days + 1),
+      end: today,
+    );
+  }
+
+  Widget _preview(BuildContext context, HealthReportData data) {
+    final periodLogs = logsForPeriod(
+      data.doseLogs,
+      data.periodStart,
+      data.periodEnd,
+    );
+    final adherence = adherencePercent(
+      data.doseLogs,
+      data.periodStart,
+      data.periodEnd,
+    );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).colorScheme.shadow.withValues(alpha: 0.12),
-            blurRadius: 6,
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,61 +282,32 @@ class _HealthReportExportScreenState extends State<HealthReportExportScreen> {
             'MedicineMate Health Report',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
-          const Text('Patient: Abu Talha'),
-          Text('Period: $_period'),
-          const Divider(height: 24),
-          const _ReportRow(
-            medicine: 'Panadol',
-            dosage: '500 mg',
-            adherence: '96%',
-          ),
-          const _ReportRow(
-            medicine: 'Vitamin D',
-            dosage: '1000 IU',
-            adherence: '90%',
-          ),
-          const _ReportRow(
-            medicine: 'Metformin',
-            dosage: '500 mg',
-            adherence: '91%',
-          ),
-          const Divider(height: 24),
+          Text('Patient: ${data.patientName}'),
           Text(
-            '92% overall adherence',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.primary,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
+            'Period: ${_formatDate(data.periodStart)} – ${_formatDate(data.periodEnd)}',
           ),
+          const Divider(height: 24),
+          if (data.include.medicineList)
+            ...data.medicines.map(
+              (medicine) => Text('${medicine.name} • ${medicine.dosage}'),
+            ),
+          if (data.medicines.isEmpty && data.include.medicineList)
+            const Text('No medicines recorded.'),
+          if (data.include.adherence) ...[
+            const SizedBox(height: 12),
+            Text('Adherence: ${(adherence * 100).round()}%'),
+            Text('Dose records: ${periodLogs.length}'),
+          ],
+          if (data.include.appointments) ...[
+            const SizedBox(height: 12),
+            Text('Appointments: ${data.appointments.length}'),
+          ],
         ],
       ),
     );
   }
-}
 
-class _ReportRow extends StatelessWidget {
-  final String medicine;
-  final String dosage;
-  final String adherence;
-
-  const _ReportRow({
-    required this.medicine,
-    required this.dosage,
-    required this.adherence,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          Expanded(child: Text(medicine)),
-          Expanded(child: Text(dosage)),
-          Text(adherence),
-        ],
-      ),
-    );
-  }
+  String _formatDate(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 }

@@ -1,6 +1,7 @@
 import '../models/appointment.dart';
 import '../models/dose_log.dart';
 import '../models/medicine.dart';
+import '../models/prescription.dart';
 import '../models/refill_record.dart';
 import 'dose_schedule.dart';
 
@@ -9,16 +10,24 @@ class DemoDataBundle {
   final List<DoseLog> doseLogs;
   final List<Appointment> appointments;
   final List<RefillRecord> refills;
+  final List<Prescription> prescriptions;
+  final Map<String, String> prescriptionImages;
 
   const DemoDataBundle({
     required this.medicines,
     required this.doseLogs,
     required this.appointments,
     required this.refills,
+    required this.prescriptions,
+    required this.prescriptionImages,
   });
 }
 
-DemoDataBundle generateDemoData({required String photoBase64, DateTime? now}) {
+DemoDataBundle generateDemoData({
+  required String photoBase64,
+  String? prescriptionThumbnailBase64,
+  DateTime? now,
+}) {
   final current = (now ?? DateTime.now()).toLocal();
   final today = DateTime(current.year, current.month, current.day);
   final medicines = <Medicine>[
@@ -176,11 +185,39 @@ DemoDataBundle generateDemoData({required String photoBase64, DateTime? now}) {
     ),
   ];
 
+  final prescriptionThumbnail = prescriptionThumbnailBase64 ?? photoBase64;
+  final prescriptions = [
+    Prescription(
+      id: 'demo-prescription-1',
+      title: 'Annual health check',
+      doctorName: 'Dr. Sara Ali',
+      date: today.subtract(const Duration(days: 6)),
+      notes: 'Take medicines after meals.',
+      medicineIds: const ['demo-panadol', 'demo-vitamin-d'],
+      createdAt: today.subtract(const Duration(days: 6)),
+      thumbBase64: prescriptionThumbnail,
+    ),
+    Prescription(
+      id: 'demo-prescription-2',
+      title: 'Medication review',
+      doctorName: 'Dr. Ahmed Khan',
+      date: today.subtract(const Duration(days: 20)),
+      notes: 'Review the updated schedule at the next visit.',
+      medicineIds: const ['demo-metformin', 'demo-insulin'],
+      createdAt: today.subtract(const Duration(days: 20)),
+      thumbBase64: prescriptionThumbnail,
+    ),
+  ];
+
   return DemoDataBundle(
     medicines: medicines,
     doseLogs: logs,
     appointments: appointments,
     refills: refills,
+    prescriptions: prescriptions,
+    prescriptionImages: {
+      for (final prescription in prescriptions) prescription.id: photoBase64,
+    },
   );
 }
 
