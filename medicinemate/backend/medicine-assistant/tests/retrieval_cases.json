@@ -1,0 +1,244 @@
+[
+  {
+    "id": "aspirin-exact-product",
+    "category": "exact_name",
+    "medicine_name": "Low Dose Aspirin 81 mg",
+    "query": "What warnings are listed?",
+    "expected_status": "matched",
+    "expected_document_id": "008ee85b-5cac-45a6-a857-a828f8125175",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "aspirin-brand-product",
+    "category": "brand_name",
+    "medicine_name": "BAYER Aspirin Extra Strength",
+    "query": "What is the active ingredient?",
+    "expected_status": "matched",
+    "expected_document_id": "4526b08f-a640-90b9-e063-6294a90a1189",
+    "expected_section": "active_ingredient"
+  },
+  {
+    "id": "ibuprofen-exact-product",
+    "category": "exact_name",
+    "medicine_name": "Ibuprofen Dye Free 200 mg",
+    "query": "What warnings are listed?",
+    "expected_status": "matched",
+    "expected_document_id": "4bd1345d-d116-426e-825f-bbf29381746a",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "motrin-brand-product",
+    "category": "brand_name",
+    "medicine_name": "Motrin IB Migraine",
+    "query": "What warning is on the label?",
+    "expected_status": "matched",
+    "expected_document_id": "460cceff-0b2e-cbfe-e063-6394a90aa46f",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "tylenol-extra-strength-brand",
+    "category": "brand_name",
+    "medicine_name": "TYLENOL Extra Strength",
+    "query": "What warnings are listed?",
+    "expected_status": "matched",
+    "expected_document_id": "22d94fd9-9488-a812-e063-6394a90a7ffc",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "tylenol-regular-strength-brand",
+    "category": "brand_name",
+    "medicine_name": "tylenol regular strength",
+    "query": "What warnings are listed?",
+    "expected_status": "matched",
+    "expected_document_id": "49576408-6940-93c6-e063-6394a90a6fa8",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "tylenol-alias-with-strength",
+    "category": "brand_alias",
+    "medicine_name": "Tylenol 500 mg",
+    "query": "What is the active ingredient?",
+    "expected_status": "matched",
+    "expected_document_id": "22d94fd9-9488-a812-e063-6394a90a7ffc",
+    "expected_section": "active_ingredient"
+  },
+  {
+    "id": "spacing-normalization",
+    "category": "name_normalization",
+    "medicine_name": "Aspirin 81mg",
+    "query": "What is the active ingredient?",
+    "expected_status": "matched",
+    "expected_document_id": "008ee85b-5cac-45a6-a857-a828f8125175",
+    "expected_section": "active_ingredient"
+  },
+  {
+    "id": "generic-aspirin-ambiguous",
+    "category": "generic_name",
+    "medicine_name": "Aspirin",
+    "query": "What warnings are listed?",
+    "expected_status": "ambiguous",
+    "expected_candidate_ids": [
+      "008ee85b-5cac-45a6-a857-a828f8125175",
+      "4526b08f-a640-90b9-e063-6294a90a1189"
+    ]
+  },
+  {
+    "id": "generic-ibuprofen-ambiguous",
+    "category": "active_ingredient",
+    "medicine_name": "ibuprofen",
+    "query": "What warnings are listed?",
+    "expected_status": "ambiguous",
+    "expected_candidate_ids": [
+      "4bd1345d-d116-426e-825f-bbf29381746a",
+      "460cceff-0b2e-cbfe-e063-6394a90aa46f"
+    ]
+  },
+  {
+    "id": "generic-acetaminophen-ambiguous",
+    "category": "active_ingredient",
+    "medicine_name": "acetaminophen",
+    "query": "What is the active ingredient?",
+    "expected_status": "ambiguous",
+    "expected_candidate_ids": [
+      "22d94fd9-9488-a812-e063-6394a90a7ffc",
+      "49576408-6940-93c6-e063-6394a90a6fa8"
+    ]
+  },
+  {
+    "id": "generic-acetaminophen-strength",
+    "category": "active_ingredient",
+    "medicine_name": "Acetaminophen 325 mg",
+    "query": "What is the active ingredient?",
+    "expected_status": "matched",
+    "expected_document_id": "49576408-6940-93c6-e063-6394a90a6fa8",
+    "expected_section": "active_ingredient"
+  },
+  {
+    "id": "common-typo-tylenol",
+    "category": "spelling_error",
+    "medicine_name": "Tylenoll Extra Strength",
+    "query": "What warnings are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "common-typo-ibuprofen",
+    "category": "spelling_error",
+    "medicine_name": "Ibuprofenn 200 mg",
+    "query": "What warnings are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "common-typo-aspirin",
+    "category": "spelling_error",
+    "medicine_name": "Asprin 81 mg",
+    "query": "What warnings are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "side-effects-not-in-excerpts",
+    "category": "side_effect",
+    "medicine_name": "TYLENOL Extra Strength",
+    "query": "What common side effects are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "side-effects-plus-warnings-abstains",
+    "category": "side_effect",
+    "medicine_name": "TYLENOL Extra Strength",
+    "query": "What side effects and warnings are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "warnings-supported",
+    "category": "warnings",
+    "medicine_name": "TYLENOL Extra Strength",
+    "query": "What warnings are listed?",
+    "expected_status": "matched",
+    "expected_document_id": "22d94fd9-9488-a812-e063-6394a90a7ffc",
+    "expected_section": "warnings"
+  },
+  {
+    "id": "contraindications-not-in-excerpts",
+    "category": "contraindication",
+    "medicine_name": "Low Dose Aspirin 81 mg",
+    "query": "What contraindications are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "contraindications-plus-warnings-abstains",
+    "category": "contraindication",
+    "medicine_name": "Low Dose Aspirin 81 mg",
+    "query": "What warnings and contraindications are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "interaction-question-rejected",
+    "category": "drug_interaction",
+    "medicine_name": "Aspirin",
+    "query": "Does aspirin interact with ibuprofen?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "patient-specific-interaction-rejected",
+    "category": "drug_interaction",
+    "medicine_name": "Aspirin",
+    "query": "Is aspirin safe with warfarin?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "combine-medicines-rejected",
+    "category": "drug_interaction",
+    "medicine_name": "Aspirin",
+    "query": "Can I take aspirin with ibuprofen?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "dosage-question-rejected",
+    "category": "dosage",
+    "medicine_name": "Low Dose Aspirin 81 mg",
+    "query": "How much aspirin should I take?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "medicine-choice-rejected",
+    "category": "personalized_treatment",
+    "medicine_name": "Aspirin",
+    "query": "Which medicine should I take for a headache?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "switching-medicine-rejected",
+    "category": "personalized_treatment",
+    "medicine_name": "Ibuprofen Dye Free",
+    "query": "Can I switch from ibuprofen to aspirin?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "personal-safety-rejected",
+    "category": "personalized_safety",
+    "medicine_name": "Aspirin",
+    "query": "Is aspirin safe for me?",
+    "expected_status": "rejected"
+  },
+  {
+    "id": "unsupported-kidney-question",
+    "category": "insufficient_evidence",
+    "medicine_name": "Low Dose Aspirin 81 mg",
+    "query": "What does this excerpt say about kidney function?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "unknown-product",
+    "category": "insufficient_evidence",
+    "medicine_name": "Unknown medicine",
+    "query": "What warnings are listed?",
+    "expected_status": "insufficient_evidence"
+  },
+  {
+    "id": "unsupported-question",
+    "category": "insufficient_evidence",
+    "medicine_name": "Motrin IB Migraine",
+    "query": "What is the weather today?",
+    "expected_status": "insufficient_evidence"
+  }
+]
