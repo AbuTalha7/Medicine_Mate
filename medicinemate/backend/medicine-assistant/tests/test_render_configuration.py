@@ -9,7 +9,6 @@ from app.config import (
     LOCAL_EMULATOR_PROJECT_ID,
     Settings,
 )
-from app.caregiver_service import FirestoreCaregiverRepository
 from app.main import create_app
 from app.quotas import InMemoryRequestQuotaStore
 from app import security
@@ -25,7 +24,7 @@ def _service_account(project_id=DEVELOPMENT_EMULATOR_PROJECT_ID):
             "project_id": project_id,
             "private_key_id": "test-key-id",
             "private_key": _PRIVATE_KEY_SENTINEL,
-            "client_email": "caregiver-runtime@example.invalid",
+            "client_email": "medicine-assistant-runtime@example.invalid",
             "token_uri": "https://oauth2.googleapis.com/token",
         }
     )
@@ -37,9 +36,6 @@ def _set_render_environment(monkeypatch, **overrides):
         "FIREBASE_PROJECT_ID": DEVELOPMENT_EMULATOR_PROJECT_ID,
         "FIREBASE_AUTH_EMULATOR_HOST": "",
         "FIRESTORE_EMULATOR_HOST": "",
-        "STORAGE_EMULATOR_HOST": "",
-        "FIREBASE_STORAGE_EMULATOR_HOST": "",
-        "FIREBASE_STORAGE_BUCKET": "",
         "FIREBASE_SERVICE_ACCOUNT_JSON": _service_account(),
         "MEDICINE_AI_ENABLED": "false",
         "CORS_ALLOWED_ORIGINS": "",
@@ -58,7 +54,6 @@ def test_render_settings_are_development_only_and_keep_secret_out_of_repr(
 
     assert settings.runtime_mode == "render_free_development"
     assert settings.firebase_project_id == DEVELOPMENT_EMULATOR_PROJECT_ID
-    assert settings.storage_bucket is None
     assert _PRIVATE_KEY_SENTINEL not in repr(settings)
 
 
@@ -86,7 +81,6 @@ def test_render_settings_require_service_account_for_the_development_project(
     [
         ("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099"),
         ("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080"),
-        ("STORAGE_EMULATOR_HOST", "127.0.0.1:9199"),
     ],
 )
 def test_render_settings_reject_emulator_routing(monkeypatch, key, value):
@@ -144,7 +138,7 @@ def test_cors_middleware_allows_only_configured_origins():
 
     with TestClient(app) as client:
         allowed = client.options(
-            "/v1/caregiver/invitations",
+            "/v1/medicine-info/retrieve",
             headers={
                 "Origin": "https://app.example.test",
                 "Access-Control-Request-Method": "POST",
@@ -154,7 +148,7 @@ def test_cors_middleware_allows_only_configured_origins():
             },
         )
         denied = client.options(
-            "/v1/caregiver/invitations",
+            "/v1/medicine-info/retrieve",
             headers={
                 "Origin": "https://unlisted.example.test",
                 "Access-Control-Request-Method": "POST",
@@ -182,21 +176,6 @@ def test_render_health_endpoint_exposes_only_liveness(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert _PRIVATE_KEY_SENTINEL not in response.text
-
-
-def test_render_private_document_download_is_disabled_without_a_bucket(monkeypatch):
-    _set_render_environment(monkeypatch)
-    settings = Settings.from_env()
-    repository = FirestoreCaregiverRepository(settings)
-
-    assert settings.storage_bucket is None
-    assert (
-        repository.download_private_document(
-            "patient-1",
-            "users/patient-1/prescriptions/document.pdf",
-        )
-        is None
-    )
 
 
 def test_render_admin_app_uses_the_development_secret_and_project(

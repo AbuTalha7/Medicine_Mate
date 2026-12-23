@@ -107,6 +107,50 @@ def test_health_endpoint_is_liveness_only(api):
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/v1/caregiver/invitations"),
+        ("POST", "/v1/caregiver/invitations/validate"),
+        ("POST", "/v1/caregiver/invitations/accept"),
+        ("POST", "/v1/caregiver/invitations/decline"),
+        ("GET", "/v1/caregiver/patient/relationships"),
+        ("GET", "/v1/caregiver/caregiver/relationships"),
+        ("DELETE", "/v1/caregiver/invitations/invitation-1"),
+        ("PATCH", "/v1/caregiver/relationships/relationship-1/permissions"),
+        ("DELETE", "/v1/caregiver/relationships/relationship-1"),
+        ("DELETE", "/v1/caregiver/relationships/relationship-1/remove"),
+        ("POST", "/v1/caregiver/push/devices"),
+        ("DELETE", "/v1/caregiver/push/devices"),
+        ("POST", "/v1/caregiver/push/events"),
+        ("GET", "/v1/caregiver/relationships/relationship-1/audit"),
+        ("GET", "/v1/caregiver/patients/patient-1/medicines"),
+        ("GET", "/v1/caregiver/patients/patient-1/profile"),
+        ("GET", "/v1/caregiver/patients/patient-1/schedule"),
+        ("GET", "/v1/caregiver/patients/patient-1/dose-history"),
+        ("GET", "/v1/caregiver/patients/patient-1/appointments"),
+        ("GET", "/v1/caregiver/patients/patient-1/prescriptions"),
+        ("GET", "/v1/caregiver/patients/patient-1/reports"),
+        ("GET", "/v1/caregiver/patients/patient-1/wellness-summary"),
+        ("GET", "/v1/caregiver/patients/patient-1/reports/report-1/document"),
+        ("POST", "/v1/caregiver/cleanup/account"),
+        ("POST", "/v1/caregiver/cleanup/health-data"),
+    ],
+)
+def test_removed_caregiver_routes_are_unavailable(api, method, path):
+    client, verifier, _ = api
+
+    response = client.request(
+        method,
+        path,
+        json={} if method in {"POST", "PATCH"} else None,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert verifier.id_tokens == []
+
+
 def test_missing_auth_or_app_check_is_rejected(api):
     client, verifier, _ = api
     response = client.post(

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: medicinemate-caregiver-dev
+    name: medicinemate-development-api
     runtime: python
     region: ohio
     plan: free

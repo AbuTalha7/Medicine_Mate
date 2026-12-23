@@ -7,7 +7,6 @@ import '../providers/medicine_provider.dart';
 import '../utils/friendly_errors.dart';
 import '../utils/dose_stats.dart';
 import '../widgets/state_views.dart';
-import 'caregiver_management_screen.dart';
 import 'notifications_screen.dart';
 import 'prescription_vault_screen.dart';
 import 'settings_screen.dart';
@@ -170,18 +169,6 @@ class ProfileScreen extends StatelessWidget {
                   icon: Icons.person_outline,
                   title: 'Personal Information',
                   onTap: () => _editProfile(context),
-                ),
-                _profileTile(
-                  icon: Icons.people_outline,
-                  title: 'Caregivers',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const CaregiverManagementScreen(),
-                      ),
-                    );
-                  },
                 ),
                 _profileTile(
                   icon: Icons.folder_copy_outlined,

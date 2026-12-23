@@ -1,7 +1,7 @@
 # Medicine Information API
 
 The backend supports isolated local Firebase emulators and a separate
-DevelopmentCloud runtime on Render Free for caregiver testing. Render is
+DevelopmentCloud runtime on Render Free for medicine-information API testing. Render is
 restricted to `medicine-mate-dev-abutalha`, requires a matching Firebase Admin
 secret, rejects emulator routing, and keeps AI provider calls disabled. AI
 answer generation remains off unless explicitly enabled in the local
@@ -165,99 +165,14 @@ Gemini image request require an independently configured, authorized
 development environment and must be explicitly tested; local contract tests
 are not evidence that external provider access works.
 
-## Local caregiver-sharing API (Debug emulator only)
-
-## Canonical caregiver permission model
-
-The implemented and enforced permission model contains seven independent
-permissions:
-
-| Permission | Authorized resources |
-|---|---|
-| `medicine_list` | Medicine list metadata |
-| `medication_schedule` | Medication schedules |
-| `dose_history` | Dose logs and adherence summaries |
-| `appointments` | Appointment metadata |
-| `health_reports` | Shared report metadata and PDF/image streaming |
-| `prescription_information` | Prescription metadata and authorized private file streaming |
-| `wellness_summary` | Daily steps and water summaries |
-
-Permissions default to false and are stored as a complete server-owned
-permission set. Owners grant or revoke them; caregivers cannot modify consent.
-Every resource endpoint and private-document download calls
-`authorized_relationship` again and checks the exact permission, active status,
-expiry, account-deletion state, and caregiver UID. Wellness is retained as an
-implemented permission because it is exposed by the Flutter UI and backend.
-
-The same emulator-only FastAPI app also exposes a caregiver-sharing API. It
-continues to require both verified Firebase ID tokens and Firebase App Check
-tokens on every route. The server derives actor UIDs only from verified claims;
-patient UIDs in resource paths are selectors and are always checked against an
-active relationship and that resource's exact permission.
-
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/v1/caregiver/invitations` | Create one-time invitation with explicit permissions and 24/72/168-hour expiry |
-| POST | `/v1/caregiver/invitations/validate` | Validate token and return a limited patient display name and permission preview |
-| POST | `/v1/caregiver/invitations/accept` | Consume a pending invitation and create an active relationship transactionally |
-| POST | `/v1/caregiver/invitations/decline` | Consume a pending invitation as declined |
-| GET | `/v1/caregiver/patient/relationships` | List the authenticated patient's relationships and invitations |
-| GET | `/v1/caregiver/caregiver/relationships` | List patients authorized for the authenticated caregiver |
-| PATCH | `/v1/caregiver/relationships/{id}/permissions` | Replace a relationship's full permission set |
-| DELETE | `/v1/caregiver/relationships/{id}` | Revoke relationship access |
-| DELETE | `/v1/caregiver/relationships/{id}/remove` | Allow an authorized caregiver to remove their own relationship |
-| DELETE | `/v1/caregiver/invitations/{id}` | Revoke a pending invitation |
-| GET | `/v1/caregiver/relationships/{id}/audit` | Read participant-visible security events |
-| GET | `/v1/caregiver/patients/{uid}/profile` | Read limited patient identity after relationship authorization |
-| GET | `/v1/caregiver/patients/{uid}/medicines` | Read medicine-list projection |
-| GET | `/v1/caregiver/patients/{uid}/schedule` | Read prescribed schedule projection |
-| GET | `/v1/caregiver/patients/{uid}/dose-history` | Read dose history and summary |
-| GET | `/v1/caregiver/patients/{uid}/appointments` | Read shared appointment projection |
-| GET | `/v1/caregiver/patients/{uid}/reports` | Read persisted, explicitly shared report metadata, if present |
-| GET | `/v1/caregiver/patients/{uid}/prescriptions` | Read explicitly shared prescription metadata |
-| GET | `/v1/caregiver/patients/{uid}/{resource}/{id}/document` | Stream authorized private report/prescription bytes |
-| POST | `/v1/caregiver/cleanup/account` | Revoke patient- and caregiver-side relationships for the caller |
-| POST | `/v1/caregiver/cleanup/health-data` | Revoke patient-side relationships for the caller |
-
-Invitation secrets are returned only once in the create response. Firestore
-stores a SHA-256 token hash, not the secret. Unknown, expired, self, revoked,
-and consumed invitations use a generic unavailable response. Caregiver health
-responses are read-only projections; report metadata is empty unless persisted
-report documents exist. The owner can explicitly persist a generated PDF as a
-private shareable report; it is not publicly linked.
-
-For private document streaming, configure both `STORAGE_EMULATOR_HOST` (or
-`FIREBASE_STORAGE_EMULATOR_HOST`) and `FIREBASE_STORAGE_BUCKET` for the local
-Storage emulator. The route returns bounded bytes with `Cache-Control:
-no-store`; it never returns a public URL. No Storage emulator configuration
-means document retrieval fails closed.
-
-The Flutter caregiver screens, provider, HTTP service, and cleanup hooks are
-implemented. Caregiver HTTP is available only in explicitly configured Debug
-builds: either the local emulator project or DevelopmentCloud with its
-Render HTTPS URL and the `medicine-mate-dev-abutalha` Firebase project.
-DevelopmentCloud builds do not route Firebase through emulators. Debug
-emulator initialization changes the app's runtime Firebase project ID only
-for that build; the checked-in production Firebase configuration remains
-`medicine-mate`. Release builds always keep caregiver HTTP unavailable.
-
-The local Firebase Emulator Suite does not provide an App Check verifier that
-can be used by this backend. The backend still requires Firebase ID-token and
-App Check verification for every route, and the Flutter service still attaches
-both tokens. Consequently, a successful live Flutter-to-backend caregiver
-request is not verified. The Render runtime still requires both Firebase
-ID-token and App Check verification; do not disable either verifier or treat a
-debug build/API mock test as end-to-end proof. Production caregiver access
-remains disabled and is not part of the Render deployment.
-
 ## Flutter assistant integration status
 
 The assistant screen defaults to local, documented app-support answers and
 requires an explicit user mode selection for retrieval-only excerpts or
 generated answers. Text requests use the backend client only when the
 compile-time Debug, environment, and App Check gates are configured. Release
-builds and the `medicine-mate` Firebase project cannot activate the caregiver
-client. The Render deployment keeps AI provider calls disabled; the local
+builds and the `medicine-mate` Firebase project cannot activate the medicine
+information backend client. The Render deployment keeps AI provider calls disabled; the local
 emulator App Check path is unavailable, so end-to-end Flutter/backend
 authentication has not been verified. No token-verification bypass or
 production backend URL should be introduced.
@@ -583,7 +498,6 @@ pytest command. To run them from the `medicinemate/` project root:
 $env:PYTHONPATH = (Resolve-Path .\backend\medicine-assistant).Path
 firebase emulators:exec --project demo-medicinemate-integration --only auth "python -m pytest -q backend\medicine-assistant\tests\test_firebase_auth_emulator.py"
 firebase emulators:exec --project demo-medicinemate-integration --only firestore "python -m pytest -q backend\medicine-assistant\tests\test_firestore_quota_emulator.py"
-firebase emulators:exec --project demo-medicinemate-integration --only firestore,storage "python -m pytest -q backend\medicine-assistant\tests\test_caregiver_firestore_emulator.py backend\medicine-assistant\tests\test_caregiver_storage_emulator.py"
 Remove-Item Env:\PYTHONPATH
 ```
 

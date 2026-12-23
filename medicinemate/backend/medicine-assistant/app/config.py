@@ -85,8 +85,6 @@ class Settings:
     gemini_monthly_request_limit: int = GEMINI_MONTHLY_REQUEST_LIMIT
     gemini_monthly_input_token_limit: int = GEMINI_MONTHLY_INPUT_TOKEN_LIMIT
     gemini_monthly_output_token_limit: int = GEMINI_MONTHLY_OUTPUT_TOKEN_LIMIT
-    storage_emulator_host: str | None = None
-    storage_bucket: str | None = None
 
     def __post_init__(self) -> None:
         if self.runtime_mode == EMULATOR_RUNTIME_MODE:
@@ -98,15 +96,6 @@ class Settings:
                 raise ValueError("Firebase Auth must use a local emulator host.")
             if not _is_local_host(self.firestore_emulator_host):
                 raise ValueError("Firestore must use a local emulator host.")
-            if (
-                self.storage_emulator_host is not None
-                and not _is_local_host(self.storage_emulator_host)
-            ):
-                raise ValueError("Firebase Storage must use a local emulator host.")
-            if self.storage_bucket is not None and not self.storage_emulator_host:
-                raise ValueError(
-                    "A Storage bucket requires an explicitly configured local emulator."
-                )
         elif self.runtime_mode == RENDER_FREE_RUNTIME_MODE:
             if self.firebase_project_id != DEVELOPMENT_CLOUD_PROJECT_ID:
                 raise ValueError(
@@ -115,11 +104,8 @@ class Settings:
             if (
                 self.auth_emulator_host
                 or self.firestore_emulator_host
-                or self.storage_emulator_host
                 or os.environ.get("FIREBASE_AUTH_EMULATOR_HOST")
                 or os.environ.get("FIRESTORE_EMULATOR_HOST")
-                or os.environ.get("STORAGE_EMULATOR_HOST")
-                or os.environ.get("FIREBASE_STORAGE_EMULATOR_HOST")
             ):
                 raise ValueError(
                     "Firebase emulator routing must be disabled in Render Free."
@@ -135,14 +121,9 @@ class Settings:
                 raise ValueError(
                     "AI provider calls are disabled in the Render Free backend."
                 )
-            if self.storage_emulator_host is not None:
-                raise ValueError(
-                    "Firebase Storage emulator routing is not supported on Render."
-                )
         else:
             raise ValueError("The backend runtime mode is not supported.")
 
-        _validate_storage_bucket(self.storage_bucket)
         for origin in self.cors_allowed_origins:
             _validate_cors_origin(origin)
 
@@ -241,11 +222,6 @@ class Settings:
             cors_allowed_origins=parse_cors_origins(
                 os.environ.get("CORS_ALLOWED_ORIGINS", "")
             ),
-            storage_emulator_host=(
-                os.environ.get("STORAGE_EMULATOR_HOST")
-                or os.environ.get("FIREBASE_STORAGE_EMULATOR_HOST")
-                or None
-            ),
             ai_enabled=ai_enabled,
             ai_provider=ai_provider,
             ai_model=ai_model,
@@ -277,7 +253,6 @@ class Settings:
                 "MEDICINE_AI_GEMINI_MONTHLY_OUTPUT_TOKEN_LIMIT",
                 default=GEMINI_MONTHLY_OUTPUT_TOKEN_LIMIT,
             ),
-            storage_bucket=os.environ.get("FIREBASE_STORAGE_BUCKET") or None,
         )
 
 
@@ -311,18 +286,6 @@ def _parse_service_account(value: str | None) -> dict[str, object]:
             "FIREBASE_SERVICE_ACCOUNT_JSON is missing required service-account fields."
         )
     return service_account
-
-
-def _validate_storage_bucket(bucket: str | None) -> None:
-    if bucket is not None and (
-        not bucket
-        or bucket != bucket.strip()
-        or "://" in bucket
-        or "/" in bucket
-        or any(character.isspace() for character in bucket)
-        or len(bucket) > 255
-    ):
-        raise ValueError("FIREBASE_STORAGE_BUCKET must be a bucket name only.")
 
 
 def _validate_cors_origin(origin: str) -> None:

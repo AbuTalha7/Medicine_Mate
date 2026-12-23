@@ -161,6 +161,23 @@ test('denies unauthenticated access to profile and nested health data', async ()
   );
 });
 
+test('denies client access to retired sharing collections', async () => {
+  const db = environment.authenticatedContext('user-a').firestore();
+  const paths = [
+    'caregiverRelationships/relationship-1',
+    'caregiverInvitations/invitation-1',
+    'caregiverAuditEvents/event-1',
+    'caregiverPushEvents/event-1',
+    'caregiverRateLimits/rate-limit-1',
+  ];
+
+  for (const path of paths) {
+    const reference = doc(db, path);
+    await assertFails(getDoc(reference));
+    await assertFails(setDoc(reference, { id: path.split('/')[1] }));
+  }
+});
+
 test('isolates profile and every supported nested collection by user', async () => {
   await seedOwnerRecords();
   const db = environment.authenticatedContext('user-b').firestore();

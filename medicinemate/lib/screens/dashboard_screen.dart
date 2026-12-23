@@ -16,7 +16,6 @@ import 'analytics_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'medicine_detail_screen.dart';
-import 'family_group_dashboard_screen.dart';
 import 'sos_screen.dart';
 import 'streaks_badges_screen.dart';
 import 'ai_assistant_screen.dart';
@@ -409,7 +408,6 @@ class DashboardScreen extends StatelessWidget {
       (Icons.qr_code_scanner, 'Scan'),
       (Icons.event, 'Appointments'),
       (Icons.auto_awesome, 'AI Assistant'),
-      (Icons.family_restroom, 'Family'),
     ];
 
     return Wrap(
@@ -428,9 +426,6 @@ class DashboardScreen extends StatelessWidget {
                   ? () => _openScreen(context, const AppointmentsScreen())
                   : action.$2 == 'AI Assistant'
                   ? () => _openScreen(context, const AiAssistantScreen())
-                  : action.$2 == 'Family'
-                  ? () =>
-                        _openScreen(context, const FamilyGroupDashboardScreen())
                   : null,
             ),
           )

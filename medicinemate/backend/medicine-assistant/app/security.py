@@ -64,8 +64,6 @@ def firebase_admin_app(settings: Settings):
                 for name in (
                     "FIREBASE_AUTH_EMULATOR_HOST",
                     "FIRESTORE_EMULATOR_HOST",
-                    "STORAGE_EMULATOR_HOST",
-                    "FIREBASE_STORAGE_EMULATOR_HOST",
                 )
             )
         ):
@@ -76,8 +74,6 @@ def firebase_admin_app(settings: Settings):
         app_name = "medicinemate-render-development"
         credential = credentials.Certificate(service_account)
         options = {"projectId": DEVELOPMENT_CLOUD_PROJECT_ID}
-        if settings.storage_bucket:
-            options["storageBucket"] = settings.storage_bucket
     else:
         raise ValueError("The Firebase Admin runtime mode is not supported.")
 

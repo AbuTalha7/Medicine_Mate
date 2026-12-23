@@ -42,16 +42,12 @@ Each current Dart source file under `lib/` is listed once.
 - `lib/screens/analytics_screen.dart` — static adherence chart/summary.
 - `lib/screens/appointments_screen.dart` — provider-backed upcoming/past appointment list.
 - `lib/screens/calendar_screen.dart` — static calendar/schedule display.
-- `lib/screens/caregiver_management_screen.dart` — static caregiver/family management UI.
 - `lib/screens/dashboard_screen.dart` — dashboard, quick links and sample summary cards.
-- `lib/screens/family_group_dashboard_screen.dart` — static family summary.
-- `lib/screens/family_member_detail_screen.dart` — static family member detail.
 - `lib/screens/health_report_export_screen.dart` — report preview and UI-only export controls.
 - `lib/screens/history_screen.dart` — static medication history.
 - `lib/screens/home_screen.dart` — static medicine list and detail navigation.
 - `lib/screens/interaction_checker_screen.dart` — static interaction examples.
 - `lib/screens/inventory_screen.dart` — provider-backed stock list/refill.
-- `lib/screens/invite_caregiver_screen.dart` — local-only invitation form.
 - `lib/screens/login_screen.dart` — login UI.
 - `lib/screens/main_navigation.dart` — four-tab root navigation.
 - `lib/screens/medicine_detail_screen.dart` — static medicine detail/actions.
@@ -83,17 +79,14 @@ Each current Dart source file under `lib/` is listed once.
 - `lib/widgets/appointment_card.dart` — appointment card.
 - `lib/widgets/badge_tile.dart` — badge tile.
 - `lib/widgets/bouncing_dots.dart` — animated splash dots.
-- `lib/widgets/caregiver_card.dart` — caregiver card.
 - `lib/widgets/chat_bubble.dart` — chat message bubble.
 - `lib/widgets/ecg_painter.dart` — splash ECG painter.
-- `lib/widgets/family_member_card.dart` — family member card.
 - `lib/widgets/floating_pills.dart` — splash background pill painter.
 - `lib/widgets/interaction_result_card.dart` — interaction result card.
 - `lib/widgets/medicine_card.dart` — medicine summary card.
 - `lib/widgets/prescription_card.dart` — prescription card.
 - `lib/widgets/round_bot_fab.dart` — animated assistant launcher.
 - `lib/widgets/scan_frame.dart` — scanner-frame drawing.
-- `lib/widgets/status_chip.dart` — status chip used in caregiver/family cards.
 - `lib/widgets/stock_card.dart` — inventory stock card.
 
 ### Other files, dependencies and Android configuration
@@ -247,16 +240,12 @@ Search across all `lib/**/*.dart` found only definitions and provider-internal c
 | Analytics | Dashboard | Hard-coded chart/stat values | Export navigates to report; period chips do nothing. | UI only — `0.92`, `54`, `4`, `2` constants ([analytics_screen.dart](./medicinemate/lib/screens/analytics_screen.dart#L57)) |
 | Appointments | Dashboard | AppointmentProvider/Firestore | Upcoming/past filter, refresh, retry, add. | Partial/working data flow ([appointments_screen.dart](./medicinemate/lib/screens/appointments_screen.dart#L48)) |
 | Calendar | Bottom tab | Hard-coded month, days, schedule | Previous/next month buttons are empty callbacks. | UI only — fixed November 2026 ([calendar_screen.dart](./medicinemate/lib/screens/calendar_screen.dart#L24)) |
-| Caregiver Management | Profile | Hard-coded caregiver/patient/invitation data | Invite opens form; manage sheet changes temporary local switch state. Remove/accept/decline do nothing. | UI only ([caregiver_management_screen.dart](./medicinemate/lib/screens/caregiver_management_screen.dart#L91)) |
 | Dashboard | MainNavigation Home tab | Greeting/name and medicine count are provider-backed; summary, next dose, streak are static | Routes to other screens; static next medicine is Vitamin D regardless of provider data. | Partial ([dashboard_screen.dart](./medicinemate/lib/screens/dashboard_screen.dart#L23), [dashboard_screen.dart](./medicinemate/lib/screens/dashboard_screen.dart#L114)) |
-| Family Group Dashboard | Dashboard/Caregiver Management | Hard-coded family data | Opens static member detail. | UI only ([family_group_dashboard_screen.dart](./medicinemate/lib/screens/family_group_dashboard_screen.dart#L24)) |
-| Family Member Detail | Family Group Dashboard | Hard-coded schedule/adherence | Send reminder and Call are empty callbacks. | UI only ([family_member_detail_screen.dart](./medicinemate/lib/screens/family_member_detail_screen.dart#L26)) |
 | Health Report Export | Analytics/History | Hard-coded report | Generate only shows “Report generated”; Email/WhatsApp/Other do nothing. | UI only ([health_report_export_screen.dart](./medicinemate/lib/screens/health_report_export_screen.dart#L64)) |
 | History | Dashboard | Hard-coded entries | Export route works; filter chips do nothing. | UI only ([history_screen.dart](./medicinemate/lib/screens/history_screen.dart#L30)) |
 | Home (“Today's Medication”) | Dashboard “See all” | Four hard-coded medicines | Cards open static Medicine Detail; Add opens real add form; notification icon does nothing. | UI/demo ([home_screen.dart](./medicinemate/lib/screens/home_screen.dart#L10)) |
 | Interaction Checker | Add Medicine | Fixed medicine names/results | Selection changes local state; Check reveals fixed results independent of selected medicines. | UI only ([interaction_checker_screen.dart](./medicinemate/lib/screens/interaction_checker_screen.dart#L18)) |
 | Inventory | MainNavigation Inventory tab | MedicineProvider/Firestore | Search, stock summaries and refill work; refill history opens static screen. | Partial/working core data ([inventory_screen.dart](./medicinemate/lib/screens/inventory_screen.dart#L100)) |
-| Invite Caregiver | Caregiver Management | Local form state | Relation/switch controls change locally; Send invitation is empty. | UI only ([invite_caregiver_screen.dart](./medicinemate/lib/screens/invite_caregiver_screen.dart#L25)) |
 | Login | Onboarding | Firebase Auth and profile provider | Login works through AuthProvider. Google is disabled; forgot password absent. | Partial ([login_screen.dart](./medicinemate/lib/screens/login_screen.dart#L27)) |
 | Main Navigation | Login/Registration success | IndexedStack of four screens | Tabs switch locally. | Working shell; Home, Calendar, Inventory, Profile ([main_navigation.dart](./medicinemate/lib/screens/main_navigation.dart#L18)) |
 | Medicine Detail | Home card | Hard-coded Panadol details | Taken/Snooze callbacks are empty; values do not correspond to tapped medicine. | UI only ([medicine_detail_screen.dart](./medicinemate/lib/screens/medicine_detail_screen.dart#L44)) |
@@ -279,7 +268,7 @@ Search across all `lib/**/*.dart` found only definitions and provider-internal c
 
 All navigation found is imperative `Navigator` plus `MaterialPageRoute`/`PageRouteBuilder`; no named route table was found. Main flow: `Splash → Onboarding → Login → MainNavigation`; Login → Registration; successful registration clears stack to MainNavigation; logout clears stack to Login. MainNavigation uses an `IndexedStack` with Home/Dashboard, Calendar, Inventory and Profile tabs ([main_navigation.dart](./medicinemate/lib/screens/main_navigation.dart#L18)).
 
-Other routes: Dashboard → Streaks, Home (“See all”), SOS, History, Analytics, Add Medicine, Scanner, Appointments, AI Assistant, Family Group; Home → Medicine Detail/Add Medicine; Inventory → Refill History/Add Medicine; Appointments → Add Appointment; Add Medicine → Scanner/Interaction Checker; Interaction Checker → AI; Profile → Caregivers, Prescription Vault, Notifications, Streaks, Settings, AI; Caregivers → Family Group/Invite; Family Group → Family Member Detail; Analytics/History → Health Report; Prescription Vault → Prescription Detail/Scanner; Scanner → Scan Result; SOS → SOS Sent. Evidence for the route calls is grouped in [dashboard_screen.dart](./medicinemate/lib/screens/dashboard_screen.dart#L32), [profile_screen.dart](./medicinemate/lib/screens/profile_screen.dart#L109), [caregiver_management_screen.dart](./medicinemate/lib/screens/caregiver_management_screen.dart#L69), [prescription_vault_screen.dart](./medicinemate/lib/screens/prescription_vault_screen.dart#L39), [scanner_screen.dart](./medicinemate/lib/screens/scanner_screen.dart#L20), [sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L28).
+Other routes: Dashboard → Streaks, Home (“See all”), SOS, History, Analytics, Add Medicine, Scanner, Appointments, AI Assistant; Home → Medicine Detail/Add Medicine; Inventory → Refill History/Add Medicine; Appointments → Add Appointment; Add Medicine → Scanner/Interaction Checker; Interaction Checker → AI; Profile → Prescription Vault, Notifications, Streaks, Settings, AI; Analytics/History → Health Report; Prescription Vault → Prescription Detail/Scanner; Scanner → Scan Result; SOS → SOS Sent. Evidence for the route calls is grouped in [dashboard_screen.dart](./medicinemate/lib/screens/dashboard_screen.dart#L32), [profile_screen.dart](./medicinemate/lib/screens/profile_screen.dart#L109), [prescription_vault_screen.dart](./medicinemate/lib/screens/prescription_vault_screen.dart#L39), [scanner_screen.dart](./medicinemate/lib/screens/scanner_screen.dart#L20), [sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L28).
 
 No unreachable screen class was identified in the screen list/route scan. Login and Registration success replace/clear prior routes; logout clears to Login. Add forms pop after success. No path was found that returns from a successful login to Splash.
 
@@ -292,7 +281,7 @@ No unreachable screen class was identified in the screen list/route scan. Login 
 - Analytics/History: fixed 92%, chart ratios, 54 taken/4 missed/2 skipped and four dated history rows ([analytics_screen.dart](./medicinemate/lib/screens/analytics_screen.dart#L75), [history_screen.dart](./medicinemate/lib/screens/history_screen.dart#L30)).
 - Profile/Streaks: 4 medicines, 5-day streak, 92% adherence, 320 points, badge unlocks and leaderboard including “Abu Talha” ([profile_screen.dart](./medicinemate/lib/screens/profile_screen.dart#L69), [streaks_badges_screen.dart](./medicinemate/lib/screens/streaks_badges_screen.dart#L67), [streaks_badges_screen.dart](./medicinemate/lib/screens/streaks_badges_screen.dart#L220)).
 - Refill History/Notifications: fixed dates, pharmacies, low-stock and dose messages ([refill_history_screen.dart](./medicinemate/lib/screens/refill_history_screen.dart#L15), [notifications_screen.dart](./medicinemate/lib/screens/notifications_screen.dart#L14)).
-- Caregiver, Family and SOS: fixed Mother/Father/Hamza/Ayesha/Ahmed/Sara and phone numbers/statuses; SOS “sent” content is not backed by a send operation ([caregiver_management_screen.dart](./medicinemate/lib/screens/caregiver_management_screen.dart#L91), [family_group_dashboard_screen.dart](./medicinemate/lib/screens/family_group_dashboard_screen.dart#L35), [sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L116), [sos_sent_screen.dart](./medicinemate/lib/screens/sos_sent_screen.dart#L30)).
+- SOS: the “sent” content is not backed by a send operation ([sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L116), [sos_sent_screen.dart](./medicinemate/lib/screens/sos_sent_screen.dart#L30)).
 - Prescription/Health Report: fixed doctors, dates, medicines and adherence percentages ([prescription_vault_screen.dart](./medicinemate/lib/screens/prescription_vault_screen.dart#L12), [health_report_export_screen.dart](./medicinemate/lib/screens/health_report_export_screen.dart#L128)).
 - AI/Interaction/Scan Result: initial chat and canned answers, a fixed list and fixed interaction claims, and fixed Panadol/doctor scan fields ([ai_assistant_screen.dart](./medicinemate/lib/screens/ai_assistant_screen.dart#L15), [interaction_checker_screen.dart](./medicinemate/lib/screens/interaction_checker_screen.dart#L20), [scan_result_screen.dart](./medicinemate/lib/screens/scan_result_screen.dart#L28)).
 
@@ -303,7 +292,6 @@ No unreachable screen class was identified in the screen list/route scan. Login 
 - **Add Medicine:** name, dosage, stock, frequency, time are required; stock must parse to an integer ≥ 0. Food instruction has no validator. Frequency/time are not parsed or validated as a schedule. Saves the corresponding Medicine fields; no doseTimes/startDate are collected ([add_medicine_screen.dart](./medicinemate/lib/screens/add_medicine_screen.dart#L117)).
 - **Add Appointment:** doctor/reason required; date/time required and must be future; location/notes optional. Reminder switches affect only local notification scheduling and are not fields in Appointment ([add_appointment_screen.dart](./medicinemate/lib/screens/add_appointment_screen.dart#L36), [add_appointment_screen.dart](./medicinemate/lib/screens/add_appointment_screen.dart#L77)).
 - **Add prescription:** no working upload form/file picker. “Add Prescription” opens Scanner; Scan Result fields are pre-filled `TextFormField`s without a form key/validators and do not save ([prescription_vault_screen.dart](./medicinemate/lib/screens/prescription_vault_screen.dart#L51), [scan_result_screen.dart](./medicinemate/lib/screens/scan_result_screen.dart#L112)).
-- **Invite caregiver:** Name and Email or phone are plain `TextField`s, no validators/controllers or persistence; relation and four access switches are local; Send invitation callback is empty ([invite_caregiver_screen.dart](./medicinemate/lib/screens/invite_caregiver_screen.dart#L25), [invite_caregiver_screen.dart](./medicinemate/lib/screens/invite_caregiver_screen.dart#L93)).
 
 ## Part 6 of 8 — Notifications, Messaging, Storage and Other Features
 
@@ -333,14 +321,13 @@ Logout does not call Messaging `disable()`. No message-sending code, Cloud Funct
 
 There is no code that detects Firebase billing plan. If Storage returns a Firebase exception (including a plan/permission error), this service does not catch or translate it; the exception propagates. The repository alone cannot prove which status code a particular Firebase project will return. Storage rules enforce owner and size/contentType checks, but the client provides `contentType` metadata ([storage.rules](./medicinemate/storage.rules#L8)).
 
-### 20. Scanner, AI, interaction, SOS, report, caregiver and family features
+### 20. Scanner, AI, interaction, SOS and report features
 
 - Scanner has no camera/OCR/barcode package or capture call: shutter opens a static result; flashlight/gallery/type controls are empty. “Save medicine/prescription” displays a success SnackBar and clears routes without writing data ([scanner_screen.dart](./medicinemate/lib/screens/scanner_screen.dart#L20), [scan_result_screen.dart](./medicinemate/lib/screens/scan_result_screen.dart#L85)).
 - AI Assistant has canned starter messages and appends the same demo answer for every user prompt; no model/API/network call exists ([ai_assistant_screen.dart](./medicinemate/lib/screens/ai_assistant_screen.dart#L43)).
 - Interaction Checker displays fixed medicine names and two fixed results; selected medicines do not determine the results ([interaction_checker_screen.dart](./medicinemate/lib/screens/interaction_checker_screen.dart#L20)).
-- SOS only shows a confirmation dialog and static “Alert sent” route; it does not contact a caregiver, call, or share location ([sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L20)).
+- SOS only shows a confirmation dialog and static “Alert sent” route; it does not contact anyone, call, or share location ([sos_screen.dart](./medicinemate/lib/screens/sos_screen.dart#L20)).
 - Health Report is a fixed preview; Generate PDF only displays a SnackBar; sharing buttons do nothing ([health_report_export_screen.dart](./medicinemate/lib/screens/health_report_export_screen.dart#L64)).
-- Caregiver/family screens use hard-coded data and local toggles; no caregiver repository, Firestore writes or invitation send operation was found ([caregiver_management_screen.dart](./medicinemate/lib/screens/caregiver_management_screen.dart#L91), [invite_caregiver_screen.dart](./medicinemate/lib/screens/invite_caregiver_screen.dart#L93)).
 
 ## Part 7 of 8 — Settings, Theme and Quality
 
@@ -432,7 +419,7 @@ The Firebase API keys in client configuration are Firebase client identifiers, n
 
 **What works end to end in the current code:** Firebase is initialized before `runApp`; Firebase Auth email/password login and account creation are called; successful profile creation writes `users/{uid}`; MedicineRepository in the running app is Firestore-backed; Add Medicine awaits its repository/provider write; Inventory reads medicines and its refill action updates medicine stock and writes a refill record; Appointments reads/writes Firestore and attempts local reminders; logout calls Firebase sign-out. Android Google Services package configuration matches the app id. The current Firestore rules are owner-scoped.
 
-**What is only visual/demo or incomplete:** dose generation/actions are not called from UI; Home, Calendar, History, Analytics, Refill History, notifications, prescriptions, caregiver/family, scanner, interaction checker, SOS and health report largely use hard-coded data/no-op controls. Settings except theme and Firebase push registration are local only. Cloud Storage service is not used by the prescription screens. There is no push-message sender/backend.
+**What is only visual/demo or incomplete:** dose generation/actions are not called from UI; Home, Calendar, History, Analytics, Refill History, notifications, prescriptions, scanner, interaction checker, SOS and health report largely use hard-coded data/no-op controls. Settings except theme and Firebase push registration are local only. Cloud Storage service is not used by the prescription screens. There is no push-message sender/backend.
 
 **Top 10 fixes to prioritize**
 1. Remove the fake-profile success fallback; represent profile-load failure honestly and recover missing profiles.
@@ -444,6 +431,6 @@ The Firebase API keys in client configuration are Firebase client identifiers, n
 7. Connect local notification permissions, medicine scheduling/cancellation, snooze scheduling, tap behavior and reboot recovery; report failures to users.
 8. Replace static dashboard/detail/history/calendar/analytics values with provider data.
 9. Connect prescription picking/upload/vault to Storage and Firestore metadata; show actual upload errors.
-10. Persist settings and either implement or clearly disable UI-only scanner, AI, interaction, SOS, caregiver and report features.
+10. Persist settings and either implement or clearly disable UI-only scanner, AI, interaction, SOS and report features.
 
 **Most likely reason the UI can look successful while data is missing:** login profile loading can fail and still create an in-memory fallback profile with `isLoggedIn=true`; registration can leave an Auth-only account after the profile write fails. Medicine saves themselves do not update a local list before the Firestore write: `MedicineProvider.addMedicine` awaits the repository then reloads, and Add Medicine awaits that provider call. Therefore a medicine write failure should not silently look like a successful Firestore save; however the screen catches only FirebaseException, so non-Firebase failures can escape.

@@ -29,6 +29,17 @@ void main() {
     );
   });
 
+  test('removed sharing notification types are ignored', () {
+    expect(
+      parseFcmNotificationRoute({
+        'uid': 'user-a',
+        'type': 'caregiver',
+        'recordId': 'relationship-1',
+      }, currentUid: 'user-a'),
+      isNull,
+    );
+  });
+
   test('malformed and unauthorized payloads are rejected', () {
     expect(
       parseFcmNotificationRoute({

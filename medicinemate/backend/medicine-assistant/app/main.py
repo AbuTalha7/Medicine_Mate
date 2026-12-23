@@ -6,8 +6,6 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 from typing import AsyncIterator
-from urllib.parse import quote
-
 from fastapi import (
     Depends,
     FastAPI,
@@ -21,7 +19,6 @@ from fastapi import (
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -67,15 +64,6 @@ from .config import (
     Settings,
     parse_cors_origins,
 )
-from .caregiver_models import (
-    CreateInvitationRequest,
-    CaregiverPushDeviceRequest,
-    CaregiverPushEventRequest,
-    TokenRequest,
-    UpdatePermissionsRequest,
-)
-from .caregiver_service import CaregiverService, FirestoreCaregiverRepository
-from .caregiver_push import NoopCaregiverPushSender
 from .models import (
     AnswerStatus,
     EvidenceStatus,
@@ -183,9 +171,6 @@ class RequestSizeLimitMiddleware:
                 "/v1/medicine-info/retrieve",
                 "/v1/medicine-info/answer",
             }
-        ) or (
-            scope.get("method") in {"POST", "PATCH"}
-            and request_path.startswith("/v1/caregiver/")
         ):
             content_type = (
                 headers.get(b"content-type", b"")
@@ -275,8 +260,6 @@ def create_app(
     ai_usage_budget_store: AIUsageBudgetStore | None = None,
     ai_idempotency_store: AIIdempotencyStore | None = None,
     image_quota_store: ImageRequestQuotaStore | None = None,
-    caregiver_repository=None,
-    caregiver_push_sender=None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -290,13 +273,6 @@ def create_app(
         app.state.ai_usage_budget_store = ai_usage_budget_store
         app.state.ai_idempotency_store = ai_idempotency_store
         app.state.image_quota_store = image_quota_store
-        app.state.caregiver_service = CaregiverService(
-            caregiver_repository or FirestoreCaregiverRepository(active_settings),
-            push_sender=(
-                caregiver_push_sender
-                or NoopCaregiverPushSender()
-            ),
-        )
         if active_settings.ai_enabled and app.state.ai_spend_store is None:
             app.state.ai_spend_store = FirestoreAISpendStore(active_settings)
         if (
@@ -439,342 +415,6 @@ def create_app(
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
-
-    @app.post("/v1/caregiver/invitations")
-    async def create_caregiver_invitation(
-        body: CreateInvitationRequest,
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.create_invitation,
-            patient_uid,
-            body.relation,
-            body.permissions,
-            body.expiry_hours,
-        )
-
-    @app.post("/v1/caregiver/invitations/validate")
-    async def validate_caregiver_invitation(
-        body: TokenRequest,
-        request: Request,
-        _caller_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.validate_invitation,
-            body.token,
-            _caller_uid,
-        )
-
-    @app.post("/v1/caregiver/invitations/accept")
-    async def accept_caregiver_invitation(
-        body: TokenRequest,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.accept_invitation,
-            body.token,
-            caregiver_uid,
-        )
-
-    @app.post("/v1/caregiver/invitations/decline")
-    async def decline_caregiver_invitation(
-        body: TokenRequest,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.decline_invitation,
-            body.token,
-            caregiver_uid,
-        )
-
-    @app.get("/v1/caregiver/patient/relationships")
-    async def list_patient_caregivers(
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.patient_relationships,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/caregiver/relationships")
-    async def list_caregiver_patients(
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.caregiver_relationships,
-            caregiver_uid,
-        )
-
-    @app.delete("/v1/caregiver/invitations/{invitation_id}")
-    async def revoke_caregiver_invitation(
-        invitation_id: str,
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        await run_in_threadpool(
-            request.app.state.caregiver_service.revoke_invitation,
-            patient_uid,
-            invitation_id,
-        )
-        return {"revoked": True}
-
-    @app.patch("/v1/caregiver/relationships/{relationship_id}/permissions")
-    async def update_caregiver_permissions(
-        relationship_id: str,
-        body: UpdatePermissionsRequest,
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.update_permissions,
-            patient_uid,
-            relationship_id,
-            body.permissions,
-        )
-
-    @app.delete("/v1/caregiver/relationships/{relationship_id}")
-    async def revoke_caregiver_relationship(
-        relationship_id: str,
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        await run_in_threadpool(
-            request.app.state.caregiver_service.revoke_relationship,
-            patient_uid,
-            relationship_id,
-        )
-        return {"revoked": True}
-
-    @app.delete("/v1/caregiver/relationships/{relationship_id}/remove")
-    async def remove_caregiver_relationship(
-        relationship_id: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        await run_in_threadpool(
-            request.app.state.caregiver_service.remove_relationship,
-            caregiver_uid,
-            relationship_id,
-        )
-        return {"removed": True}
-
-    @app.post("/v1/caregiver/push/devices")
-    async def register_caregiver_push_device(
-        body: CaregiverPushDeviceRequest,
-        request: Request,
-        user_uid: str = Depends(require_verified_identity),
-    ):
-        registered = await run_in_threadpool(
-            request.app.state.caregiver_service.register_push_device,
-            user_uid,
-            body.token,
-            body.platform,
-        )
-        if not registered:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="invalid_request",
-            )
-        return {"registered": True}
-
-    @app.delete("/v1/caregiver/push/devices")
-    async def unregister_caregiver_push_device(
-        body: CaregiverPushDeviceRequest,
-        request: Request,
-        user_uid: str = Depends(require_verified_identity),
-    ):
-        removed = await run_in_threadpool(
-            request.app.state.caregiver_service.unregister_push_device,
-            user_uid,
-            body.token,
-        )
-        return {"removed": removed}
-
-    @app.post("/v1/caregiver/push/events")
-    async def report_caregiver_push_event(
-        body: CaregiverPushEventRequest,
-        request: Request,
-        patient_uid: str = Depends(require_verified_identity),
-    ):
-        result = await run_in_threadpool(
-            request.app.state.caregiver_service.report_caregiver_push_event,
-            patient_uid,
-            body.relationship_id,
-            body.event_id,
-            body.event_type,
-        )
-        return result
-
-    @app.get("/v1/caregiver/relationships/{relationship_id}/audit")
-    async def caregiver_audit_history(
-        relationship_id: str,
-        request: Request,
-        caller_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.audit_history,
-            caller_uid,
-            relationship_id,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/medicines")
-    async def shared_medicines(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.medicines,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/profile")
-    async def shared_patient_profile(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.patient_preview,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/schedule")
-    async def shared_schedule(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.medication_schedule,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/dose-history")
-    async def shared_dose_history(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.dose_history,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/appointments")
-    async def shared_appointments(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.appointments,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/prescriptions")
-    async def shared_prescriptions(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.prescriptions,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/reports")
-    async def shared_reports(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.reports,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get("/v1/caregiver/patients/{patient_uid}/wellness-summary")
-    async def shared_wellness_summary(
-        patient_uid: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        return await run_in_threadpool(
-            request.app.state.caregiver_service.wellness_summary,
-            caregiver_uid,
-            patient_uid,
-        )
-
-    @app.get(
-        "/v1/caregiver/patients/{patient_uid}/{resource_type}/{resource_id}/document"
-    )
-    async def shared_document(
-        patient_uid: str,
-        resource_type: str,
-        resource_id: str,
-        request: Request,
-        caregiver_uid: str = Depends(require_verified_identity),
-    ):
-        data, content_type, filename = await run_in_threadpool(
-            request.app.state.caregiver_service.private_document,
-            caregiver_uid,
-            patient_uid,
-            resource_type,
-            resource_id,
-        )
-        encoded_filename = quote(filename, safe="")
-        return StreamingResponse(
-            iter([data]),
-            media_type=content_type,
-            headers={
-                "Content-Disposition": (
-                    f'attachment; filename="document"; filename*=UTF-8\'\'{encoded_filename}'
-                ),
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
-
-    @app.post("/v1/caregiver/cleanup/account")
-    async def cleanup_caregiver_account(
-        request: Request,
-        user_uid: str = Depends(require_verified_identity),
-    ):
-        relationships, invitations = await run_in_threadpool(
-            request.app.state.caregiver_service.cleanup_account,
-            user_uid,
-        )
-        return {
-            "relationships_revoked": relationships,
-            "invitations_revoked": invitations,
-        }
-
-    @app.post("/v1/caregiver/cleanup/health-data")
-    async def cleanup_caregiver_health_data(
-        request: Request,
-        user_uid: str = Depends(require_verified_identity),
-    ):
-        relationships, invitations = await run_in_threadpool(
-            request.app.state.caregiver_service.clear_patient_health_data,
-            user_uid,
-        )
-        return {
-            "relationships_revoked": relationships,
-            "invitations_revoked": invitations,
-        }
 
     @app.post(
         "/v1/medicine-info/retrieve",

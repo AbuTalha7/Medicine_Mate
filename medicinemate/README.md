@@ -53,13 +53,6 @@ embedding provider credentials in Flutter, minimize request fields to
 `message`, `category`, and `appVersion`, and deploy a trusted endpoint
 before clinical responses can be enabled. No backend URL or credentials
 are configured in this repository.
-- Caregiver/family sharing is intentionally blocked because secure UID-based
-relationship enforcement and trusted backend authorization are not
-configured. The repository/provider contract defines invitation expiry,
-explicit consent, least-privilege permissions, acceptance, and revocation,
-but no client-only relationship grant is implemented. Deploying this
-workflow requires a trusted backend, secure Firebase rules, invitation
-delivery, and tested account-switch/revocation behavior.
 - Firebase Messaging now validates UID-scoped route payloads for medicine,
 dose, and appointment taps, handles opened-app and cold-start launches,
 deduplicates repeated routes, and rejects missing or unauthorized records.

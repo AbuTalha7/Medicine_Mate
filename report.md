@@ -5,7 +5,7 @@
 
 ## Executive Summary
 
-MedicineMate is a cross-platform Flutter application for medicine and health schedule management. The app is integrated with Firebase for authentication, user data storage, prescription files, and push notifications. The implementation uses the Provider package for state management and includes dedicated screens and widgets for medicines, appointments, prescriptions, analytics, caregivers, reminders, and health reports.
+MedicineMate is a cross-platform Flutter application for medicine and health schedule management. The app is integrated with Firebase for authentication, user data storage, prescription files, and push notifications. The implementation uses the Provider package for state management and includes dedicated screens and widgets for medicines, appointments, prescriptions, analytics, reminders, and health reports.
 
 ## Current State
 
@@ -48,9 +48,6 @@ The source tree indicates support for:
 - Health analytics and calendar views
 - Medication interaction checking
 - AI assistant interface
-- Caregiver and family management
-- Caregiver invitations
-- Family dashboards and member details
 - Notifications and SOS flows
 - Streaks and badges
 - Health report export

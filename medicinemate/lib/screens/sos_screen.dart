@@ -291,12 +291,6 @@ class _SosScreenState extends State<SosScreen> {
             ),
           ),
           ListTile(
-            leading: CircleAvatar(child: Icon(Icons.person)),
-            title: Text('Mother'),
-            subtitle: Text('Sample caregiver contact'),
-            trailing: Icon(Icons.info_outline),
-          ),
-          ListTile(
             leading: CircleAvatar(child: Icon(Icons.contact_phone)),
             title: Text('Father'),
             subtitle: Text('Sample emergency contact'),
@@ -329,9 +323,6 @@ class _SosScreenState extends State<SosScreen> {
               leading: Icon(Icons.medication, color: Colors.red),
               title: Text('Metformin'),
               subtitle: Text('500 mg'),
-            ),
-            const Text(
-              'Missed-dose alerts to caregivers are a preview feature.',
             ),
             const SizedBox(height: 8),
             OutlinedButton(

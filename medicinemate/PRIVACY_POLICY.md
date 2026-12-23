@@ -64,7 +64,7 @@ including available source names and device identifiers, is saved to your
 account data in Firestore. Sleep and nutrition records in the reviewed app are
 user-entered; no Health Connect sleep or nutrition import was found.
 
-### Emergency and caregiver information
+### Emergency information
 
 Emergency contacts and optional emergency medical information (notes,
 allergies, and a medication summary) are stored in account-scoped Firestore
@@ -73,11 +73,6 @@ number are also stored in local device preferences. Emergency information is
 not automatically sent. If you explicitly include it in an editable SMS draft,
 you can review it in the device's messaging app before deciding whether to
 send.
-
-Caregiver screens and backend routes exist, but app configuration restricts
-caregiver service use to local debug/emulator builds. Production caregiver
-sharing and remote caregiver push delivery have not been verified. Do not
-assume health data is being shared with a caregiver.
 
 ### Notifications and device information
 
@@ -94,8 +89,7 @@ Local notifications may include medicine or appointment names unless the
 notification privacy preference hides sensitive content. The operating system
 controls lock-screen visibility and notification history. Background remote
 notifications can be displayed by the operating system before app code can
-process them. No production caregiver sender or successful remote delivery
-was verified in the reviewed source.
+process them.
 
 ### Reports, diagnostics, and pending actions
 
@@ -195,9 +189,9 @@ processing.
 ## 3. SOS and sensitive sharing
 
 MedicineMate does not dispatch emergency services or automatically contact
-caregivers. SOS actions open the device dialer or prepare an editable message
-only after user confirmation; the app does not place the call or send the SMS.
-For urgent help, contact local emergency services directly.
+anyone. SOS actions open the device dialer or prepare an editable message only
+after user confirmation; the app does not place the call or send the SMS. For
+urgent help, contact local emergency services directly.
 
 Emergency medical information remains in the user's account unless the user
 chooses to include it in a message draft. The user can review and edit the draft
@@ -311,9 +305,8 @@ checked against the release app, provider settings, and intended markets:
 - Google ML Kit telemetry/model behavior and Health Connect permission and
   transfer disclosures.
 - FCM registration, message senders, payloads, and actual delivery.
-- Whether any caregiver service or remote AI provider will be enabled in a
-  future release, including Gemini image analysis, and the relevant
-  processors, regions, and retention.
+- Whether any remote AI provider will be enabled in a
+  future release, including Gemini image analysis, and the relevant processors, regions, and retention.
 - App store privacy/data-safety declarations and jurisdiction-specific rights,
   age, and notice requirements.
 - A complete data-retention schedule and privacy-request process.

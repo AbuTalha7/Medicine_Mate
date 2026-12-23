@@ -260,19 +260,6 @@ class StreaksBadgesScreen extends StatelessWidget {
     );
   }
 
-  Widget _familyComingSoon(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-      child: ListTile(
-        leading: Icon(
-          Icons.leaderboard_outlined,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        title: const Text('Family leaderboard: coming soon'),
-      ),
-    );
-  }
-
   List<_Badge> _badges(int points, int streak) => [
     _Badge(
       name: 'First Dose',

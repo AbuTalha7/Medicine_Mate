@@ -42,12 +42,6 @@ MedicineMate provides tools to:
 - Look up medicine-label information from openFDA and receive limited,
   predefined app-support responses.
 
-Some code paths are experimental or development-only. Caregiver service
-configuration is restricted to local debug/emulator builds in the reviewed
-source, and production caregiver sharing or remote caregiver notification
-delivery has not been verified. Do not rely on those functions as available
-production services.
-
 ## 3. Health information is not medical care
 
 MedicineMate is not a healthcare provider, doctor, pharmacist, pharmacy,
@@ -89,7 +83,7 @@ professional.
 ## 5. Emergency and SOS limitations
 
 MedicineMate does not dispatch an ambulance, police, hospital, or other
-emergency service, and does not automatically send an SOS or caregiver alert.
+emergency service, and does not automatically send an SOS alert.
 The SOS area can help you open the device dialer or prepare an editable message
 for an emergency contact after confirmation. The app does not place calls or
 send SMS messages itself. You choose whether to continue in the device app.
@@ -98,16 +92,11 @@ For urgent or life-threatening situations, contact local emergency services
 directly. Confirm that any saved emergency number is appropriate for your
 location.
 
-## 6. Caregiver sharing and user responsibilities
+## 6. User responsibilities
 
 Do not upload or share another person's health information unless you have
 authority to do so. You are responsible for checking the accuracy of information
 you enter and for reviewing any report before exporting or sharing it.
-
-Caregiver screens or backend code do not mean that production sharing or
-remote alerts are active. Do not assume another person has received, viewed, or
-been notified about information unless an independently verified service
-confirms that action.
 
 ## 7. Privacy and third-party services
 
