@@ -2,6 +2,12 @@ name: Publish MedicineMate legal pages
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'medicinemate/docs/legal-site/**'
+      - '.github/workflows/publish-medicinemate-legal-pages.yml'
 
 permissions:
   contents: read

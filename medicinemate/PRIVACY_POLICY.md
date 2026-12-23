@@ -18,13 +18,7 @@ The information involved depends on the features you choose to use.
 
 ### Account and authentication information
 
-Registration and sign-in use Google Sign-In through Firebase Authentication.
-The app receives the available Google profile name and email, and does not
-collect or store a Google account password. A phone number is optional profile
-information. The app stores the profile name, email, and phone number in
-Firestore and uses the Firebase account ID (UID) to scope account data. The app
-also stores legal acceptance versions, policy URLs, and acceptance timestamps
-on the account profile.
+Registration and sign-in support Google Sign-In and email/password through Firebase Authentication. For Google sign-in, the app receives the available Google profile name and email. For email/password sign-in, the app processes the email address and profile details the user provides. MedicineMate does not collect or store account passwords; Firebase Authentication handles password credentials, verification, and reset requests. Email/password accounts must complete email verification before accessing protected features. A phone number is optional profile information. The app stores the profile name, email, and phone number in Firestore and uses the Firebase account ID (UID) to scope account data. The app also stores legal acceptance versions, policy URLs, and acceptance timestamps on the account profile.
 
 ### Medicine, prescription, and appointment information
 
@@ -43,11 +37,10 @@ and explicit confirmation that the edited image contains only a medicine
 package or tablet and no identifying or patient information. If enabled, the
 selected JPEG or PNG image (up to 1 MB) is sent to the local development
 backend, which removes image metadata and normalizes it before sending it to
-Gemini for package-text or appearance analysis. This endpoint does not save the
+OpenAI for package-text or appearance analysis. This endpoint does not save the
 image as a medicine record, but request metadata and an image hash may be used
 for idempotency, quotas, and usage accounting. The backend and AI generation
-are disabled by default in the app and restricted to a local emulator
-configuration. No production image-analysis service or provider retention
+are disabled by default in the app and restricted to a explicit local development configuration in Debug builds. No production image-analysis service or provider retention
 behavior has been verified. Do not send images containing prescriptions,
 patient labels, or identifying information.
 
@@ -120,8 +113,7 @@ verified for this project.
 
 The app is designed to use:
 
-- **Firebase Authentication** for Google-based account creation, sign-in, and
-  account identity.
+- **Firebase Authentication** for Google and email/password account creation, sign-in, email verification, password reset, and account identity.
 - **Cloud Firestore** for profiles and account-scoped medicine, dose,
   appointment, refill, prescription, wellness, nutrition, sleep, emergency,
   report metadata, and device-registration records.
@@ -167,7 +159,7 @@ path must not be treated as an active release feature.
 
 The separate medicine-image analysis path requires an explicit in-app
 confirmation after local privacy review. If enabled, it sends the selected
-edited image to the development backend and Gemini as described above; the
+edited image to the development backend and OpenAI as described above; the
 backend strips image metadata before provider processing. The app does not
 save that uploaded image as a medicine record. Provider processing and
 retention terms require owner verification.
@@ -230,11 +222,7 @@ as complete erasure.
 
 ### Account deletion
 
-Account deletion requires reauthentication with the Google account linked to
-MedicineMate and attempts to cancel
-reminders, unregister messaging, clear account-specific local preferences and
-pending dose actions, delete account-scoped Firestore records and Storage
-files, and delete the Firebase Authentication account. The flow reports
+Account deletion requires reauthentication with the sign-in provider linked to the account (Google reauthentication for Google accounts or the current password for email/password accounts). The app attempts to cancel reminders, unregister messaging, clear account-specific local preferences and pending dose actions, delete account-scoped Firestore records and Storage files, and delete the Firebase Authentication account. The flow reports
 incomplete cleanup and supports retry/recovery when a step fails. A successful
 client-side flow does not establish immediate deletion from provider backups,
 the Firebase SDK cache, operating-system notification history, or third-party
@@ -255,11 +243,7 @@ are outside the app's control after handoff.
 
 ## 5. Security
 
-The application uses Google Sign-In through Firebase Authentication,
-account-scoped data paths, repository Firestore and Storage rules, and Google
-reauthentication for account deletion. Legacy accounts not linked to Google
-may require support-assisted migration before deletion. Pending offline
-actions use a secure-storage plugin abstraction.
+The application uses Google Sign-In and email/password through Firebase Authentication, account-scoped data paths, repository Firestore and Storage rules, and provider-specific reauthentication for account deletion. Pending offline actions use a secure-storage plugin abstraction.
 These are implementation details, not a guarantee of absolute security,
 encryption of every copy, or correct production configuration. The Firebase
 Console, deployment state, provider controls, and security testing against a
@@ -306,7 +290,7 @@ checked against the release app, provider settings, and intended markets:
   transfer disclosures.
 - FCM registration, message senders, payloads, and actual delivery.
 - Whether any remote AI provider will be enabled in a
-  future release, including Gemini image analysis, and the relevant processors, regions, and retention.
+  future release, including OpenAI image analysis, and the relevant processors, regions, and retention.
 - App store privacy/data-safety declarations and jurisdiction-specific rights,
   age, and notice requirements.
 - A complete data-retention schedule and privacy-request process.

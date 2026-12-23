@@ -15,17 +15,11 @@ status.
 MedicineMate is intended only for people aged 18 or older. Do not create an
 account if you are under 18.
 
-Account creation and sign-in use Google Sign-In through Firebase Authentication.
-Keep your Google account secure and provide accurate profile information. You
-are responsible for activity performed through your account, to the extent
-permitted by applicable law. Google reauthentication may be required for
-sensitive actions such as account deletion.
+Account creation and sign-in support Google Sign-In and email/password through Firebase Authentication. Keep your sign-in credentials secure and provide accurate profile information. Email/password accounts must complete the app's email-verification step before accessing protected features. Password-reset requests are handled through Firebase Authentication. You are responsible for activity performed through your account, to the extent permitted by applicable law. Reauthentication with the linked provider may be required for sensitive actions such as account deletion.
 
 Creating an account requires explicit acceptance of the current Terms and
 acknowledgement of the current Privacy Policy. The app records the accepted
-versions, configured policy URLs, and server-generated timestamps. New account registration remains unavailable until required publication
-details are valid. Existing accounts without valid current consent cannot
-access protected features while publication is incomplete.
+versions, configured policy URLs, and server-generated timestamps. Registration is available only when the current policy versions and public URLs are configured in the app and the required acceptance is completed. Existing accounts may be asked to review and accept updated policies before accessing protected features.
 
 ## 2. Service description
 
@@ -71,7 +65,7 @@ AI provider. No production OpenAI configuration or request has been verified.
 
 A separate medicine-image analysis path also exists for development. It is
 disabled by default and requires local privacy review and explicit confirmation
-before an edited image is sent to a local development backend and Gemini. It
+before an edited image is sent to a local development backend and OpenAI. It
 must not be used with prescriptions, patient labels, or images containing
 identifying information. The feature does not identify a tablet or confirm
 that a medicine is safe to use.
@@ -141,11 +135,7 @@ security, misuse, service operation, or legal requirements, subject to
 applicable law. You may stop using the app and request account deletion through
 the available in-app flow.
 
-Account deletion requires reauthentication with the Google account linked to
-MedicineMate and attempts to remove
-account-scoped records and files, local account preferences and pending dose
-actions, reminders, messaging registration, and the Firebase Authentication
-account. Cleanup can fail partway through and may require retry. Provider
+Account deletion requires reauthentication with the sign-in provider linked to the account (Google reauthentication for Google accounts or the current password for email/password accounts). The app attempts to remove account-scoped records and files, local account preferences and pending dose actions, reminders, messaging registration, and the Firebase Authentication account. Cleanup can fail partway through and may require retry. Provider
 backups, local device caches, already delivered notifications, and copies
 exported or shared outside the app may remain.
 
